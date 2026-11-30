@@ -4,17 +4,21 @@ package httpserver
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/EvilFreelancer/coddy-agent/internal/agent"
 	"github.com/EvilFreelancer/coddy-agent/internal/httpx"
 	"github.com/EvilFreelancer/coddy-agent/internal/llm"
+	"github.com/EvilFreelancer/coddy-agent/internal/localipc"
+	"github.com/EvilFreelancer/coddy-agent/internal/serve"
 	"github.com/EvilFreelancer/coddy-agent/internal/wallpaper"
 )
 
@@ -86,12 +90,16 @@ func Serve(ctx context.Context, opts Options) error {
 		handler = DesktopOriginGuard(handler)
 	}
 	srv := httpx.NewServer(opts.ListenAddr, handler)
+	listener, err := net.Listen("tcp", opts.ListenAddr)
+	if err != nil {
+		return err
+	}
 	errs := make(chan error, 1)
 	go func() {
 		s.log.Info("listening", "addr", opts.ListenAddr, "auth", authOn)
-		errs <- srv.ListenAndServe()
+		errs <- srv.Serve(listener)
 	}()
-
+	serve.ReportReady(ctx)
 	return waitHTTPServer(ctx, srv, s, errs)
 }
 
@@ -99,16 +107,33 @@ func Serve(ctx context.Context, opts Options) error {
 // listener. It deliberately does not join a swarm: the public listener, when
 // enabled, owns those registrations, and a second set would duplicate them.
 func LocalHandler(ctx context.Context, opts Options) (http.Handler, func(), error) {
-	s, cleanup, err := configuredServer(ctx, opts)
+	s, cleanup, err := configuredServerWithWakeRank(ctx, opts, agent.WakeFallbackHost)
 	if err != nil {
 		return nil, nil, err
 	}
-	return s.Handler(), cleanup, nil
+	next := s.Handler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if raw := r.Header.Get(localipc.ConsoleCWDHeader); raw != "" {
+			// This handler is reachable only after the IPC owner authenticates
+			// the request. The public listener never installs this context.
+			if cwd, err := base64.RawURLEncoding.DecodeString(raw); err == nil && filepath.IsAbs(string(cwd)) {
+				r = r.WithContext(context.WithValue(r.Context(), localConsoleCWDKey{}, string(cwd)))
+			}
+			r.Header.Del(localipc.ConsoleCWDHeader)
+		}
+		next.ServeHTTP(w, r)
+	}), cleanup, nil
 }
+
+type localConsoleCWDKey struct{}
 
 // configuredServer is the listener-independent half of Serve. The cleanup
 // withdraws every registration and drains the server after its listener shuts.
 func configuredServer(ctx context.Context, opts Options) (*Server, func(), error) {
+	return configuredServerWithWakeRank(ctx, opts, agent.WakeHost)
+}
+
+func configuredServerWithWakeRank(ctx context.Context, opts Options, rank agent.WakeRank) (*Server, func(), error) {
 	if opts.Cfg == nil || opts.Mgr == nil || opts.Log == nil {
 		return nil, nil, errors.New("httpserver: Cfg, Mgr and Log are required")
 	}
@@ -154,7 +179,7 @@ func configuredServer(ctx context.Context, opts Options) (*Server, func(), error
 	}
 	withdrawWakes := func() {}
 	if opts.Wakes != nil {
-		withdrawWakes = opts.Wakes.AddWakeSurface(s, agent.WakeHost)
+		withdrawWakes = opts.Wakes.AddWakeSurface(s, rank)
 	} else {
 		s.AttachBackgroundWaker()
 	}

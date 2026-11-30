@@ -119,6 +119,19 @@ command to a screen reader. One caution belongs here because it is about rights,
 extension can rewrite configuration and upsert providers through the config API, so installing one is
 installing code with rights.
 
+The rebase onto 1.4.60 (30.11.2026) brought nine releases (1.4.52 ... 1.4.60), 270 upstream files,
++11 605/-2 529, and no change to the shape of our hooks. Twelve files overlapped with ours and two
+conflicted: the project `README.md`, where our side stayed, and `cmd/coddy/serve.go`, where our MAX
+subsystem entry met his `ManualReady: true` on the swarm entry - both kept, MAX above. His refactor of
+`runServe` into `runServeContext(ctx, args, ready)` moves the signal context below the subsystem list;
+that is harmless here because a `Run` closure receives `ctx` as a parameter from the supervisor and
+never captures the outer one. The desktop and console attach work (#794) lands in the very files we
+touched on 12 and 13 November, and the guard that scans every `httpserver.Options` literal for
+`ChatMirrors` is what keeps that wiring from rotting. One fix is worth having for the groups alone: a
+confined turn now carries `env.ReadPathAllowed` and `session.PathInWorkspace`, so a search inside a
+group's directory cannot step outside it by accident - the sandbox we promised groups is now enforced
+one layer deeper than before.
+
 ### The directory rule: a promise, not a default
 
 Three fixes belong to the same round, all of them found live on 25.11.2026 in one conversation:
