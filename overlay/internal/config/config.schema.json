@@ -1304,6 +1304,11 @@
           },
           "description": "Summarizer models tried in order when the one before them fails (models[].model ids). The session's own model is the last resort whether or not it is listed, so a compaction is not blocked by one unreachable summarizer."
         },
+        "instructions": {
+          "type": "string",
+          "description": "Extra wording appended to the summarizer system prompt: what every summary must carry - verbatim quotes with their attribution, numbers with their units and dates, the files that hold the full material. Empty uses the built-in prompt alone; the summary is read by every later request, so keep the wording short.",
+          "default": ""
+        },
         "result_eviction": {
           "type": "object",
           "title": "Tool result eviction",

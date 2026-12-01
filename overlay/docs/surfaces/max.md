@@ -53,6 +53,8 @@ Access and isolation read exactly like the Telegram ones ([Access levels](gatewa
 
 **The agent knows who writes to it.** Every turn carries one more line in the surface prompt: the card's name, the MAX identifier, whether that person is the bot's admin, the kind of chat and its `chat id`. These come from the platform with the message and cannot be forged in its text. The gateway always held access decisions on them while the model saw none, so it could not tell an admin from a stranger who found the bot. The same line carries the rule: personal facts about a person and their family are discussed in the bot admin's chats only, and elsewhere the answer is that this is private and the bot's owner must be asked.
 
+**The agent reads what the person answers.** A message written as a reply arrives with the quoted message inside it — identifier, sequence and text — so the same surface prompt says which message is being answered, with the quotation cut at 400 runes. Until 01.12.2026 the adapter's message structure named no link at all: the quotation was dropped on the way in, and an answer to a message written a week earlier arrived as a sentence out of nowhere while the person saw the quotation in their own client and had every reason to think the bot saw it too. The quotation rides in the prompt and never in the message text, so the person's own words stay exactly as written.
+
 The same keys are on the **Gateways** tab of the web settings, and a token or any other key changed there rebuilds the MAX bot in place, leaving a Telegram bot in the same process running. The field reference is in [config.md](../reference/config.md).
 
 ## Running it

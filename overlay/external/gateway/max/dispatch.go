@@ -57,6 +57,12 @@ type inbound struct {
 	// writes a line and then sends the picture it is about sends two, and they
 	// run as one turn (burst.go).
 	parts int
+
+	// replyTo is the message the person answered, as the platform quoted it.
+	// MAX sends it inside the reply itself, so it costs no request; until
+	// 01.12.2026 the adapter did not read it and the agent answered a sentence
+	// that seemed to come out of nowhere (replyquote.go).
+	replyTo string
 }
 
 // Handle routes one update. It satisfies the Handler the poll loop hands
@@ -173,7 +179,14 @@ func (b *Bot) handleMessage(ctx context.Context, u Update) error {
 			"user", userID, "chat", chatID)
 	}
 	in := inbound{chatID: chatID, userID: userID, isGroup: isGroup, userName: sender.DisplayName(),
-		text: text, images: images, files: files, parts: 1}
+		text: text, images: images, files: files, parts: 1,
+		replyTo: strings.TrimSpace(m.ReplyTo().Text)}
+	if in.replyTo != "" {
+		// The fact is written down, the quotation itself is not: a reply to a
+		// long message would put a page in the log for every answer.
+		b.log.Debug("max: the message answers another one",
+			"chat", chatID, "user", userID, "runes", len([]rune(in.replyTo)))
+	}
 	in.command, in.args = parseCommand(text)
 	if in.command != "" && !knownCommand(in.command) {
 		// A slash-word we do not know is somebody else's command, and silence is
@@ -567,7 +580,7 @@ func (b *Bot) processMessage(ctx context.Context, in inbound, key string) {
 	}
 	opts := &session.PromptRunOpts{
 		SkipUsagePublish:    true,
-		SurfaceSystemPrompt: surfaceSystemPrompt() + b.identityNote(in),
+		SurfaceSystemPrompt: surfaceSystemPrompt() + b.identityNote(in) + b.replyNote(in),
 		Restriction:         restriction,
 	}
 	result, err := b.runTurn(tctx, params, mirrored, opts, func() {

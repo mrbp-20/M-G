@@ -127,6 +127,40 @@ type Message struct {
 	Recipient Recipient `json:"recipient"`
 	Timestamp int64     `json:"timestamp"`
 	Body      Text      `json:"body"`
+
+	// Link is the message this one answers. MAX sends the quoted message along
+	// with the reply - its identifier, sequence and text - so the quote never
+	// has to be fetched and can never go stale (replyquote.go).
+	Link *MessageLink `json:"link,omitempty"`
+}
+
+// MessageLink ties a message to another one. The platform sends Type "reply"
+// for a message written as an answer, and the quoted message inside.
+type MessageLink struct {
+	Type    string        `json:"type"`
+	Message QuotedMessage `json:"message"`
+}
+
+// QuotedMessage is what sits inside the link: the message the person answered.
+// MAX gives its text directly, and not under a body - a detail worth naming,
+// because a reader who looks for body.text finds nothing and concludes that the
+// platform sent no text at all. That mistake was made on 01.12.2026, and the
+// quotation was declared missing when it had been in hand all along.
+type QuotedMessage struct {
+	Mid  string `json:"mid"`
+	Seq  int64  `json:"seq"`
+	Text string `json:"text"`
+}
+
+// ReplyTo is the message this one answers, when the platform says it is a reply.
+// An empty text means the person answered something the platform described but
+// did not quote: the caller says nothing rather than inventing the question.
+func (m Message) ReplyTo() QuotedMessage {
+	if m.Link == nil || !strings.EqualFold(m.Link.Type, "reply") {
+		return QuotedMessage{}
+	}
+
+	return m.Link.Message
 }
 
 // Text is a message's text body and any attachments it carries.

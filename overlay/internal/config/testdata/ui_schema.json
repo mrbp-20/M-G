@@ -183,6 +183,11 @@
           "title": "Fallback summarizer models",
           "type": "array"
         },
+        "instructions": {
+          "description": "Extra wording appended to the summarizer system prompt: what every summary must carry, for example verbatim quotes with their attribution, numbers with their units and dates, and the files that hold the full material. Empty keeps the built-in prompt alone. The summary is read by every later request, so keep it short.",
+          "title": "Summary instructions",
+          "type": "string"
+        },
         "keep_recent_turns": {
           "default": 2,
           "description": "How many most recent user turns stay verbatim after compaction (default 2; 0 summarizes everything). With no more turns than that, automatic compaction still folds the older ones and keeps the prompt being answered.",
@@ -243,6 +248,7 @@
         "threshold_percent",
         "keep_recent_turns",
         "model",
+        "instructions",
         "result_eviction"
       ]
     },
