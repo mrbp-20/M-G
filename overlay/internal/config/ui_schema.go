@@ -1007,8 +1007,8 @@ func UISchemaMap() map[string]interface{} {
 				"auto_enable":       boolProp("Enabled", "Compact on its own: fold older turns at the threshold, or the earlier steps of a long turn when there is no earlier turn, and compact and ask again once when the provider refuses a request as larger than its context window. Off keeps manual compaction available. Defaults to true."),
 				"threshold_percent": intProp("Threshold (%)", "Compact when the estimated context reaches this percent of the model's context window (1..100, default 80): its max_context_tokens, else the window its provider reports, else 128000."),
 				"keep_recent_turns": intProp("Keep recent turns", "How many most recent user turns stay verbatim after compaction (default 2; 0 summarizes everything). With no more turns than that, automatic compaction still folds the older ones and keeps the prompt being answered."),
+				"instructions":      map[string]interface{}{"type": "string", "title": "Summary instructions", "description": "Optional standing instructions for every compaction summary. Maximum 1024 Unicode codepoints, including whitespace.", "default": "", "maxLength": 1024, "x-coddy-multiline": true},
 				"model":             strProp("Summarizer model", "Optional models[].model for the summarization call; empty uses the session model."),
-				"instructions":      strProp("Summary instructions", "Extra wording appended to the summarizer system prompt: what every summary must carry, for example verbatim quotes with their attribution, numbers with their units and dates, and the files that hold the full material. Empty keeps the built-in prompt alone. The summary is read by every later request, so keep it short."),
 				"fallback_models": map[string]interface{}{
 					"type":        "array",
 					"items":       map[string]interface{}{"type": "string"},
@@ -1026,7 +1026,7 @@ func UISchemaMap() map[string]interface{} {
 					[]string{"enable", "keep_recent", "min_result_bytes", "start_percent"},
 					nil),
 			},
-			[]string{"enable", "auto_enable", "threshold_percent", "keep_recent_turns", "model", "instructions", "result_eviction"},
+			[]string{"enable", "auto_enable", "threshold_percent", "keep_recent_turns", "instructions", "model", "result_eviction"},
 			nil),
 		"gateways": objectSchema("Messenger gateways", "Telegram, Pachca and MAX bots (require the gateway build tag, or gateway.telegram / gateway.pachca / gateway.max for one of them).",
 			map[string]interface{}{

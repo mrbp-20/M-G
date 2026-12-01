@@ -184,9 +184,12 @@
           "type": "array"
         },
         "instructions": {
-          "description": "Extra wording appended to the summarizer system prompt: what every summary must carry, for example verbatim quotes with their attribution, numbers with their units and dates, and the files that hold the full material. Empty keeps the built-in prompt alone. The summary is read by every later request, so keep it short.",
+          "default": "",
+          "description": "Optional standing instructions for every compaction summary. Maximum 1024 Unicode codepoints, including whitespace.",
+          "maxLength": 1024,
           "title": "Summary instructions",
-          "type": "string"
+          "type": "string",
+          "x-coddy-multiline": true
         },
         "keep_recent_turns": {
           "default": 2,
@@ -247,8 +250,8 @@
         "auto_enable",
         "threshold_percent",
         "keep_recent_turns",
-        "model",
         "instructions",
+        "model",
         "result_eviction"
       ]
     },
