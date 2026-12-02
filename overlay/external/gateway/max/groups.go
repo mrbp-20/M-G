@@ -203,9 +203,7 @@ func groupAddedNote(chatID int64, title, who string, allowed bool) string {
 	var sb strings.Builder
 	sb.WriteString("Меня добавили в группу.\n")
 	fmt.Fprintf(&sb, "Группа: %s\n", placeName(title, chatID))
-	if who != "" {
-		fmt.Fprintf(&sb, "Пригласил: %s\n", who)
-	}
+	fmt.Fprintf(&sb, "Пригласил: %s\n", whoOrReason(who))
 	if allowed {
 		sb.WriteString("Эта группа уже разрешена в конфиге — работаю в ней.")
 	} else {
@@ -220,12 +218,27 @@ func groupRemovedNote(chatID int64, title, who string) string {
 	var sb strings.Builder
 	sb.WriteString("Меня удалили из группы.\n")
 	fmt.Fprintf(&sb, "Группа: %s\n", placeName(title, chatID))
-	if who != "" {
-		fmt.Fprintf(&sb, "Удалил: %s\n", who)
-	}
+	fmt.Fprintf(&sb, "Удалил: %s\n", whoOrReason(who))
 	sb.WriteString("В этой беседе я больше не работаю.")
 
 	return clipRunes(sb.String(), groupNoteRunes)
+}
+
+// whoUnknown is what a letter says about the person when the platform sent
+// none. MAX drops the user object from bot_added and bot_removed from
+// 10.12.2026, and a line that simply disappears leaves the reader guessing
+// whether the bot lost the name itself. Saying why is cheaper than explaining
+// it a month later (02.12.2026).
+const whoUnknown = "платформа не сообщает — с 10.12.2026 объект user в этом событии не приходит"
+
+// whoOrReason answers with the name of the person, or with the reason there is
+// none.
+func whoOrReason(who string) string {
+	if strings.TrimSpace(who) != "" {
+		return who
+	}
+
+	return whoUnknown
 }
 
 // placeName is the chat as an admin can recognise it: the title when the

@@ -219,6 +219,14 @@ Being added to a group is reported to the admins - every admin, each in their ow
 title, its `chat_id` and who invited the bot. Being removed is reported the same way; a change of the
 bot's own permissions is logged only. Nothing appears in the group itself.
 
+From 10.12.2026 the platform stops sending the `user` object in `bot_added` and `bot_removed` - the
+details of whoever added or removed the bot. The letter still goes out and the group keeps working:
+admission is decided by `chat_id`, the title comes from `chat.title`, and the line about the person
+carries the reason instead of a name - *платформа не сообщает — с 10.12.2026 объект user в этом
+событии не приходит*. A line that simply vanished would leave the reader guessing whether the bot
+lost the name itself. The `bot_admin_permissions_changed` event travels the same road and still
+writes nothing into the chat: it changes rights, not membership, and stays a line in the journal.
+
 A group's turn works in that directory and cannot leave it: reading, writing, incoming files and
 outgoing documents all stay inside. The path is resolved to its real self (symlinks followed), because
 otherwise the confinement would speak of the name of a place rather than the place. The bot creates

@@ -3,6 +3,7 @@
 package max
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -260,6 +261,99 @@ func TestGroupAddedNote_SaysWhetherTheGroupIsAllowed(t *testing.T) {
 	for _, want := range []string{"не разрешена", "chat_id -5", "gateways.max.chats"} {
 		if !strings.Contains(refused, want) {
 			t.Errorf("a refused group's note misses %q: %s", want, refused)
+		}
+	}
+}
+
+// TestHandleGroupEvent_WithoutTheUserObject: from 10.12.2026 MAX sends
+// bot_added and bot_removed without the user object. The letter still goes out
+// and names the reason there is no name - a line that simply vanishes leaves
+// the reader guessing whether the bot lost it (02.12.2026).
+func TestHandleGroupEvent_WithoutTheUserObject(t *testing.T) {
+	cfg := testCfg()
+	cfg.Admins = []int64{1}
+	var journal bytes.Buffer
+	b := New(cfg, newStubRunner(), "",
+		slog.New(slog.NewTextHandler(&journal, &slog.HandlerOptions{Level: slog.LevelDebug})), "", "", nil)
+	c, rec := recordingClient(t)
+	b.setClient(c)
+
+	u := Update{UpdateType: "bot_added", ChatID: -100500}
+	u.wire = json.RawMessage(`{"update_type":"bot_added","chat_id":-100500,"chat":{"title":"Подбор статей"}}`)
+	if err := b.Handle(context.Background(), u); err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	reqs := rec.all()
+	if len(reqs) != 1 {
+		t.Fatalf("messages sent = %d, want one letter to the admin: %v", len(reqs), reqs)
+	}
+	body := reqs[0]
+	if !strings.Contains(body, "Пригласил: "+whoUnknown) {
+		t.Errorf("the letter must say why the name is missing, got %q", body)
+	}
+	if strings.Contains(body, "Пригласил: (") || strings.Contains(body, "user_id 0") {
+		t.Errorf("an empty name must not be dressed up as a person: %q", body)
+	}
+	for _, want := range []string{"Подбор статей", "не разрешена"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the letter misses %q: %s", want, body)
+		}
+	}
+	if !strings.Contains(journal.String(), `by=""`) {
+		t.Errorf("the journal must record the empty name, got %s", journal.String())
+	}
+}
+
+// TestHandleGroupEvent_RemovedWithoutTheUserObject: the same for the removal.
+func TestHandleGroupEvent_RemovedWithoutTheUserObject(t *testing.T) {
+	cfg := testCfg()
+	cfg.Admins = []int64{1}
+	b := New(cfg, newStubRunner(), "", slog.New(slog.DiscardHandler), "", "", nil)
+	c, rec := recordingClient(t)
+	b.setClient(c)
+
+	u := Update{UpdateType: "bot_removed", ChatID: -100500}
+	u.wire = json.RawMessage(`{"update_type":"bot_removed","chat_id":-100500,"chat":{"title":"Подбор статей"}}`)
+	if err := b.Handle(context.Background(), u); err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	reqs := rec.all()
+	if len(reqs) != 1 {
+		t.Fatalf("messages sent = %d, want one letter to the admin: %v", len(reqs), reqs)
+	}
+	if !strings.Contains(reqs[0], "Удалил: "+whoUnknown) {
+		t.Errorf("the removal letter must say why the name is missing, got %q", reqs[0])
+	}
+}
+
+// TestHandleGroupEvent_AdminPermissionsChangeOnlyLeavesAJournalLine: the third
+// event of the same family carries no person either, and it changes rights
+// rather than membership - so it goes down the same road, is named in the
+// journal and puts nothing into the chat.
+func TestHandleGroupEvent_AdminPermissionsChangeOnlyLeavesAJournalLine(t *testing.T) {
+	cfg := testCfg()
+	cfg.Admins = []int64{1}
+	var journal bytes.Buffer
+	b := New(cfg, newStubRunner(), "",
+		slog.New(slog.NewTextHandler(&journal, &slog.HandlerOptions{Level: slog.LevelDebug})), "", "", nil)
+	c, rec := recordingClient(t)
+	b.setClient(c)
+
+	u := Update{UpdateType: "bot_admin_permissions_changed", ChatID: -100500}
+	u.wire = json.RawMessage(`{"update_type":"bot_admin_permissions_changed","chat_id":-100500,"chat":{"title":"Подбор статей"}}`)
+	if err := b.Handle(context.Background(), u); err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if got := rec.all(); len(got) != 0 {
+		t.Fatalf("a rights change must not write to the chat: %v", got)
+	}
+	line := journal.String()
+	for _, want := range []string{"kind=admin_permissions_changed", "chat=-100500", `by=""`} {
+		if !strings.Contains(line, want) {
+			t.Errorf("the journal misses %q: %s", want, line)
 		}
 	}
 }

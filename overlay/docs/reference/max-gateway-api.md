@@ -4,7 +4,7 @@ Generated from the code itself by `scripts/gen-max-api-reference.py`: every type
 
 Reading order for a newcomer: `bot.go` (the adapter and its settings), `dispatch.go` (what happens to an incoming message), `sender.go` (what the chat sees), then `documents.go` and `pictures.go` (files and pictures), `incoming.go` (files the person sends), `client.go` (the API), and `model.go` (the wire types).
 
-29 files, 53 types, 356 functions; 380 of 409 carry a description in the code.
+29 files, 53 types, 357 functions; 381 of 410 carry a description in the code.
 
 ## Contents
 
@@ -18,7 +18,7 @@ Reading order for a newcomer: `bot.go` (the adapter and its settings), `dispatch
 - [external/gateway/max/delivery.go](#externalgatewaymaxdeliverygo) — 0 types, 4 functions
 - [external/gateway/max/dispatch.go](#externalgatewaymaxdispatchgo) — 2 types, 21 functions
 - [external/gateway/max/documents.go](#externalgatewaymaxdocumentsgo) — 1 types, 14 functions
-- [external/gateway/max/groups.go](#externalgatewaymaxgroupsgo) — 1 types, 16 functions
+- [external/gateway/max/groups.go](#externalgatewaymaxgroupsgo) — 1 types, 17 functions
 - [external/gateway/max/groups_stub.go](#externalgatewaymaxgroups_stubgo) — 1 types, 8 functions
 - [external/gateway/max/history.go](#externalgatewaymaxhistorygo) — 1 types, 14 functions
 - [external/gateway/max/identity.go](#externalgatewaymaxidentitygo) — 0 types, 1 functions
@@ -295,6 +295,7 @@ Reading order for a newcomer: `bot.go` (the adapter and its settings), `dispatch
 - `func (b *Bot) handleGroupEvent(ctx context.Context, u Update, kind string) error` — handleGroupEvent turns a group membership change into a log line and, when it concerns the admins, into a message to each of them. Nothing is said in the group itself: the bot either works there or stays silent.
 - `func groupAddedNote(chatID int64, title, who string, allowed bool) string` — _no description in the code_
 - `func groupRemovedNote(chatID int64, title, who string) string` — _no description in the code_
+- `func whoOrReason(who string) string` — whoOrReason answers with the name of the person, or with the reason there is none.
 - `func placeName(title string, chatID int64) string` — placeName is the chat as an admin can recognise it: the title when the platform gave one, and the id always, because the id is what goes in the configuration.
 - `func (g *groupGate) Workspace(chatID int64) (dir, notice string, err error)` — Workspace is the directory a group works in: the configured path, resolved to its real self. Resolving is not a formality - a path that is a symlink would otherwise confine the turn in name only, and the check would compare the name of a place with the place itself. A path that is gone, unreadable or not a directory refuses the turn and, at most once an hour per chat, produces a notice for the admins. The notice is returned rather than sent: the gate has no client, and one thing that talks to MAX is enough.
 - `func resolveWorkspace(path string) (string, error)` — resolveWorkspace follows every symlink and checks that what is left is a directory the bot can open.
