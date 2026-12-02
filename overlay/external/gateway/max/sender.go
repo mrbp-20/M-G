@@ -105,6 +105,14 @@ type Sender struct {
 	// failureTold is set once the card-less chat has heard that a call did not
 	// run: the line is one per turn, not one per failed call.
 	failureTold bool
+	// cards is what this turn has put into the chat, keyed by the card's own
+	// text: a tool that gets stuck repeating the same call repeats the same
+	// card, and one card carrying a count reads better than ten identical ones
+	// (02.12.2026, a browser tool in a loop). cardsPosted and cardsHidden hold
+	// the turn's budget: past cardCap the rest are only counted.
+	cards       map[string]*cardState
+	cardsPosted int
+	cardsHidden int
 	// detached is set when the chat this turn writes into is switched to another
 	// conversation (/resume): the turn keeps running in its own session, which
 	// the web UI still shows, but it stops writing into the chat - no text, no
@@ -204,13 +212,29 @@ func (s *Sender) SendSessionUpdate(sessionID string, update interface{}) error {
 		if title == "" {
 			return nil
 		}
+		// The platform reports one call twice: as it starts, and again with what
+		// it was made with. One call is one card - the later report names the
+		// card already standing in the chat instead of adding a second one above
+		// it (02.12.2026: every command arrived as «⚙️ browser» with the command
+		// right below).
+		s.mu.Lock()
+		knownToken := s.detailTokens[u.ToolCallID]
+		knownMid := s.detailMessages[u.ToolCallID]
+		s.afterTool = true
+		s.mu.Unlock()
+		if knownToken != "" {
+			if !s.hideTools && knownMid != "" && s.b.details.setTitle(knownToken, title) {
+				s.renameDetails(knownToken, knownMid)
+			}
+
+			return nil
+		}
 		token := s.b.details.put(toolDetail{Title: title})
 		s.mu.Lock()
 		if s.detailTokens == nil {
 			s.detailTokens = make(map[string]string)
 		}
 		s.detailTokens[u.ToolCallID] = token
-		s.afterTool = true
 		s.mu.Unlock()
 		if s.hideTools {
 			// The chat goes without the cards: the call stays remembered for
@@ -219,7 +243,7 @@ func (s *Sender) SendSessionUpdate(sessionID string, update interface{}) error {
 		}
 		// The call gets a message of its own with the button that opens it: the
 		// closing answer would take the button with it.
-		if mid := s.postDetails(token, title); mid != "" {
+		if mid := s.postDetails(u.ToolCallID, token, title); mid != "" {
 			s.mu.Lock()
 			if s.detailMessages == nil {
 				s.detailMessages = make(map[string]string)
@@ -369,6 +393,10 @@ func (s *Sender) Flush() {
 	// cut off by its timeout still owes the chat what it wrote.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), flushTimeout)
 	defer cancel()
+	// The cards of the turn are closed before the answer: a call that came ten
+	// times keeps one card with a count, and the calls the cap swallowed are
+	// named once, so the chat ends the turn as it began it - without a wall.
+	s.foldCards(ctx)
 	if strings.TrimSpace(text) == "" {
 		return
 	}

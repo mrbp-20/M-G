@@ -55,6 +55,20 @@ func (g *dupGuard) repeat(target Target, text string) bool {
 	return false
 }
 
+// repeatCall answers whether the card of this very call already reached this
+// chat. Two roads of one turn post the same call and share its id, so the id is
+// what tells a copy from a genuine second call. The text does not: every card
+// of a tool bears the tool's name at the moment it is posted, and three
+// commands of one request went out 12 ms apart on 02.12.2026 - guarded by text,
+// two of them were dropped as copies and the count of repeats never appeared.
+func (g *dupGuard) repeatCall(target Target, callID string) bool {
+	if g == nil || callID == "" {
+		return false
+	}
+
+	return g.repeat(target, "call\x00"+callID)
+}
+
 // dupGuardMaxEntries bounds the memory a chatty day can leave behind; the sweep
 // above runs only when the map has grown past it.
 const dupGuardMaxEntries = 512

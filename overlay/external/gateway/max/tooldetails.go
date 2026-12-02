@@ -3,6 +3,7 @@
 package max
 
 import (
+	"context"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -60,6 +61,11 @@ type toolDetail struct {
 	// a transcript folds back into the card that introduced it, not into its
 	// own name.
 	Collapsed string
+	// Fold is how many times the same call came in one turn, kept with the
+	// entry rather than written once into the message. An edit that lived only
+	// in the chat disappeared the moment the card was opened: opening rebuilds
+	// the message from this entry, and the count was not there (02.12.2026).
+	Fold string
 }
 
 // detailStore keeps the calls a chat may expand, keyed by the token their
@@ -117,6 +123,23 @@ func (s *detailStore) get(token string) (toolDetail, bool) {
 	return d, ok
 }
 
+// setFold keeps how many times the call came in this turn and answers with the
+// entry as it now reads. The count belongs to the entry: the message is rebuilt
+// from it on every press, so a count written only into the message was gone
+// after the first «Подробности».
+func (s *detailStore) setFold(token, note string) (toolDetail, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.items[token]
+	if !ok {
+		return toolDetail{}, false
+	}
+	d.Fold = note
+	s.items[token] = d
+
+	return d, true
+}
+
 // setCommand puts what a call was made with into the stored entry, and reports
 // whether the entry took it: the call reports its arguments once, and a second
 // report must not rename a message that already stands in the chat.
@@ -132,6 +155,28 @@ func (s *detailStore) setCommand(token, command string) bool {
 		return false
 	}
 	d.Command = command
+	s.items[token] = d
+
+	return true
+}
+
+// setTitle names a call again, and reports whether the entry changed: the
+// platform reports one call twice - as it starts and with what it was made with
+// - and the later report must rename the card standing in the chat instead of
+// adding a second one above it (02.12.2026: every command arrived as «⚙️
+// browser» with the command below it).
+func (s *detailStore) setTitle(token, title string) bool {
+	title = strings.TrimSpace(title)
+	if token == "" || title == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.items[token]
+	if !ok || strings.TrimSpace(d.Title) == title {
+		return false
+	}
+	d.Title = title
 	s.items[token] = d
 
 	return true
@@ -201,6 +246,9 @@ func detailsView(token string, d toolDetail, page int) (string, [][]Button) {
 		if text == "" {
 			text = icon(d) + " " + title
 		}
+		if fold := strings.TrimSpace(d.Fold); fold != "" {
+			text = clipRunes(text+" · "+fold, maxTextRunes)
+		}
 		return text, [][]Button{{{Text: buttonText(d), Payload: detailsCallback(token, 0)}}}
 	}
 	pages := detailPages(d.Body)
@@ -209,6 +257,9 @@ func detailsView(token string, d toolDetail, page int) (string, [][]Button) {
 	}
 	var sb strings.Builder
 	sb.WriteString(icon(d) + " " + title + "\n\n")
+	if fold := strings.TrimSpace(d.Fold); fold != "" {
+		sb.WriteString("🔁 " + fold + "\n\n")
+	}
 	// The command in full, when the one-line title had to shorten it: this is
 	// the half of a call the web shows above the output, and a chat would
 	// otherwise lose what was run.
@@ -277,13 +328,26 @@ func callArguments(items []acp.ToolCallResultItem) (string, bool) {
 }
 
 // postDetails puts one call into the chat with the button that opens it.
-func (s *Sender) postDetails(token, title string) string {
+func (s *Sender) postDetails(callID, token, title string) string {
 	text, buttons := detailsView(token, toolDetail{Title: title}, pageCollapsed)
-	if s.b.sent.repeat(s.target, text) {
+	if s.b.sent.repeatCall(s.target, callID) {
 		// The call already reached the chat by the other road of this turn; a
 		// second card with the same button is noise, and the model did not run
 		// the call twice.
-		s.b.log.Debug("max: duplicate tool call dropped", "target", s.target, "runes", len([]rune(text)))
+		s.b.log.Debug("max: duplicate tool call dropped", "target", s.target, "call", callID)
+
+		return ""
+	}
+	state, post := s.countCard(token, text, buttons)
+	if !post {
+		// The same call came again - a tool in a loop - or the turn has spent
+		// its cards. Nothing goes out now: the card that already holds this call
+		// carries the count when the turn ends, and the cards the cap swallowed
+		// are named there in one line.
+		if state != nil && state.count == 2 {
+			s.b.log.Debug("max: a repeated tool card is folded", "target", s.target,
+				"runes", len([]rune(text)))
+		}
 
 		return ""
 	}
@@ -295,8 +359,178 @@ func (s *Sender) postDetails(token, title string) string {
 
 		return ""
 	}
+	s.mu.Lock()
+	state.mid = mid
+	s.mu.Unlock()
+	// A card in the chat has to leave a line in the journal: a wall of cards
+	// over an empty log is how this defect cost an hour on 02.12.2026.
+	s.b.log.Debug("max: tool call posted", "target", s.target, "mid", mid,
+		"runes", len([]rune(text)))
 
 	return mid
+}
+
+// cardCap is how many cards one turn may put into a chat. A tool that gets
+// stuck repeating itself used to fill the chat; the calls past this number are
+// counted and named in a single line when the turn ends (02.12.2026).
+const cardCap = 12
+
+// cardState is one card of a turn: the message it became, the ways its button
+// works, and how many times its call came.
+type cardState struct {
+	text    string
+	buttons [][]Button
+	mid     string
+	count   int
+	// token is the call the card was posted for, and tokens holds every call
+	// that folded into it. The folded card is named by what its first call
+	// really ran, and the count line lists the others, so a count never stands
+	// in place of the commands themselves (02.12.2026).
+	token  string
+	tokens []string
+}
+
+// countCard decides whether the card of this call goes out. A text already seen
+// in this turn folds into the card that holds it; past cardCap the rest are only
+// counted, so one turn cannot fill a chat however hard the tool loops.
+func (s *Sender) countCard(token, text string, buttons [][]Button) (*cardState, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cards == nil {
+		s.cards = make(map[string]*cardState)
+	}
+	if st, ok := s.cards[text]; ok {
+		st.count++
+		st.tokens = append(st.tokens, token)
+
+		return st, false
+	}
+	st := &cardState{token: token, tokens: []string{token}, text: text, buttons: buttons, count: 1}
+	s.cards[text] = st
+	if s.cardsPosted >= cardCap {
+		s.cardsHidden++
+
+		return st, false
+	}
+	s.cardsPosted++
+
+	return st, true
+}
+
+// cardNames lists up to three calls that folded into one card and are not the
+// one the card is named by, so the count line says what actually ran.
+func (s *Sender) cardNames(first string, tokens []string) []string {
+	seen := map[string]bool{first: true}
+	names := make([]string, 0, 3)
+	for _, token := range tokens {
+		d, ok := s.b.details.get(token)
+		if !ok {
+			continue
+		}
+		name := detailTitle(d)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		names = append(names, name)
+		if len(names) == 3 {
+			break
+		}
+	}
+
+	return names
+}
+
+// foldCards closes the cards of a finished turn: the card of a call that came
+// more than once is edited to carry the count, and the calls the cap swallowed
+// are named in one line. Neither adds a second card for the same call.
+func (s *Sender) foldCards(ctx context.Context) {
+	if s.isDetached() {
+		return
+	}
+	s.mu.Lock()
+	states := make([]cardState, 0, len(s.cards))
+	for _, st := range s.cards {
+		states = append(states, *st)
+	}
+	hidden := s.cardsHidden
+	s.cards = nil
+	s.cardsPosted = 0
+	s.cardsHidden = 0
+	s.mu.Unlock()
+
+	for _, st := range states {
+		if st.mid == "" || st.count < 2 {
+			continue
+		}
+		first := ""
+		if d, ok := s.b.details.get(st.token); ok {
+			first = detailTitle(d)
+		}
+		note := repeatedTimes(st.count - 1)
+		if names := s.cardNames(first, st.tokens); len(names) > 0 {
+			note += ": " + strings.Join(names, "; ")
+		}
+		note = clipRunes(note, maxTextRunes)
+		text, buttons := "", st.buttons
+		if d, ok := s.b.details.setFold(st.token, note); ok {
+			// The card is named by what its call runs now, not by the tool name
+			// it carried when it was posted: the command arrives after the card,
+			// and writing the old text over it dropped the command from the chat
+			// (02.12.2026, «run_command · ещё 2 раза» instead of the command).
+			// The count goes into the entry first, so opening the card and
+			// folding it back keeps it.
+			text, buttons = detailsView(st.token, d, pageCollapsed)
+		} else {
+			text = clipRunes(st.text+" · "+note, maxTextRunes)
+		}
+		if err := s.c.EditMessage(ctx, st.mid, text, buttons); err != nil {
+			s.b.log.Debug("max: card not marked with its count", "err", err)
+		}
+	}
+	if hidden > 0 {
+		line := "⚙️ Ещё " + strconv.Itoa(hidden) + " " + stepsWord(hidden) +
+			" не показываю: за один ход их было слишком много."
+		if _, err := s.c.Send(ctx, Outgoing{Target: s.target, Text: line}); err != nil {
+			s.b.log.Debug("max: the line about the hidden cards was not posted", "err", err)
+		}
+	}
+}
+
+// repeatedTimes names how often a call came after the first time, in the words
+// a reader expects: «ещё 1 раз», «ещё 3 раза», «ещё 7 раз».
+func repeatedTimes(n int) string {
+	return "ещё " + strconv.Itoa(n) + " " + timesWord(n)
+}
+
+// timesWord is the Russian plural of «раз» for a count.
+func timesWord(n int) string {
+	if n%100 >= 11 && n%100 <= 14 {
+		return "раз"
+	}
+	switch n % 10 {
+	case 1:
+		return "раз"
+	case 2, 3, 4:
+		return "раза"
+	}
+
+	return "раз"
+}
+
+// stepsWord is the Russian plural of «шаг» for a count.
+func stepsWord(n int) string {
+	if n%100 >= 11 && n%100 <= 14 {
+		return "шагов"
+	}
+	switch n % 10 {
+	case 1:
+		return "шаг"
+	case 2, 3, 4:
+		return "шага"
+	}
+
+	return "шагов"
 }
 
 // renameDetails puts the command into the message the call already has, so the

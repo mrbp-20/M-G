@@ -4,7 +4,7 @@ Generated from the code itself by `scripts/gen-max-api-reference.py`: every type
 
 Reading order for a newcomer: `bot.go` (the adapter and its settings), `dispatch.go` (what happens to an incoming message), `sender.go` (what the chat sees), then `documents.go` and `pictures.go` (files and pictures), `incoming.go` (files the person sends), `client.go` (the API), and `model.go` (the wire types).
 
-29 files, 52 types, 347 functions; 370 of 399 carry a description in the code.
+29 files, 53 types, 356 functions; 380 of 409 carry a description in the code.
 
 ## Contents
 
@@ -14,7 +14,7 @@ Reading order for a newcomer: `bot.go` (the adapter and its settings), `dispatch
 - [external/gateway/max/client.go](#externalgatewaymaxclientgo) — 5 types, 35 functions
 - [external/gateway/max/commands.go](#externalgatewaymaxcommandsgo) — 1 types, 22 functions
 - [external/gateway/max/commands_menu.go](#externalgatewaymaxcommands_menugo) — 1 types, 2 functions
-- [external/gateway/max/dedupe.go](#externalgatewaymaxdedupego) — 1 types, 2 functions
+- [external/gateway/max/dedupe.go](#externalgatewaymaxdedupego) — 1 types, 3 functions
 - [external/gateway/max/delivery.go](#externalgatewaymaxdeliverygo) — 0 types, 4 functions
 - [external/gateway/max/dispatch.go](#externalgatewaymaxdispatchgo) — 2 types, 21 functions
 - [external/gateway/max/documents.go](#externalgatewaymaxdocumentsgo) — 1 types, 14 functions
@@ -36,7 +36,7 @@ Reading order for a newcomer: `bot.go` (the adapter and its settings), `dispatch
 - [external/gateway/max/resume.go](#externalgatewaymaxresumego) — 4 types, 25 functions
 - [external/gateway/max/sender.go](#externalgatewaymaxsendergo) — 4 types, 48 functions
 - [external/gateway/max/stop.go](#externalgatewaymaxstopgo) — 0 types, 10 functions
-- [external/gateway/max/tooldetails.go](#externalgatewaymaxtooldetailsgo) — 2 types, 15 functions
+- [external/gateway/max/tooldetails.go](#externalgatewaymaxtooldetailsgo) — 3 types, 23 functions
 
 ## external/gateway/max/bot.go
 
@@ -210,6 +210,7 @@ Reading order for a newcomer: `bot.go` (the adapter and its settings), `dispatch
 
 - `func newDupGuard() *dupGuard` — _no description in the code_
 - `func (g *dupGuard) repeat(target Target, text string) bool` — repeat answers whether this exact text already went to this exact target inside the window, remembering it when it did not.
+- `func (g *dupGuard) repeatCall(target Target, callID string) bool` — repeatCall answers whether the card of this very call already reached this chat. Two roads of one turn post the same call and share its id, so the id is what tells a copy from a genuine second call. The text does not: every card of a tool bears the tool's name at the moment it is posted, and three commands of one request went out 12 ms apart on 02.12.2026 - guarded by text, two of them were dropped as copies and the count of repeats never appeared.
 
 ## external/gateway/max/delivery.go
 
@@ -631,13 +632,16 @@ Reading order for a newcomer: `bot.go` (the adapter and its settings), `dispatch
 
 - `type toolDetail struct` — toolDetail is one call: what was run and what came back.
 - `type detailStore struct` — detailStore keeps the calls a chat may expand, keyed by the token their buttons carry. The zero value is ready to use.
+- `type cardState struct` — cardState is one card of a turn: the message it became, the ways its button works, and how many times its call came.
 
 ### Functions
 
 - `func (s *detailStore) put(d toolDetail) string` — put stores a call and returns the token its button carries.
 - `func (s *detailStore) setBody(token, body string)` — setBody puts what a call returned into the stored entry. A call whose token has already been dropped is left alone: its button is stale by then, and a press on it says so.
 - `func (s *detailStore) get(token string) (toolDetail, bool)` — get returns the stored call.
+- `func (s *detailStore) setFold(token, note string) (toolDetail, bool)` — setFold keeps how many times the call came in this turn and answers with the entry as it now reads. The count belongs to the entry: the message is rebuilt from it on every press, so a count written only into the message was gone after the first «Подробности».
 - `func (s *detailStore) setCommand(token, command string) bool` — setCommand puts what a call was made with into the stored entry, and reports whether the entry took it: the call reports its arguments once, and a second report must not rename a message that already stands in the chat.
+- `func (s *detailStore) setTitle(token, title string) bool` — setTitle names a call again, and reports whether the entry changed: the platform reports one call twice - as it starts and with what it was made with - and the later report must rename the card standing in the chat instead of adding a second one above it (02.12.2026: every command arrived as «⚙️ browser» with the command below it).
 - `func detailPages(body string) []string` — detailPages cuts a call's output into pages that each fit one message, preferring to end a page on a line break so a line is not split in two.
 - `func detailsCallback(token string, page int) string` — detailsCallback builds the payload of one details button: page 0 opens the call, a positive page turns to that page, pageCollapsed folds it again.
 - `func icon(d toolDetail) string` — detailsView renders what a details press shows: the command, one page of its output, where in the output the page is, and the buttons that turn the pages. The collapsed form is the one-line message the call started as. icon is what leads an entry's view: the gear of a tool call unless the entry named its own.
@@ -646,6 +650,12 @@ Reading order for a newcomer: `bot.go` (the adapter and its settings), `dispatch
 - `func detailTitle(d toolDetail) string` — detailTitle is the one line a call is called by: what it ran once the arguments are known, the tool's name until then.
 - `func oneLine(s string) string` — oneLine folds a command into one line, so the collapsed message stays a single line however the command was written.
 - `func callArguments(items []acp.ToolCallResultItem) (string, bool)` — callArguments reads what a call was made with out of the update the agent sends when the call starts: the arguments travel as that update's text, so the chat can name a call the way the web does. It reports false for output that happens to be JSON but names none of the arguments.
-- `func (s *Sender) postDetails(token, title string) string` — postDetails puts one call into the chat with the button that opens it.
+- `func (s *Sender) postDetails(callID, token, title string) string` — postDetails puts one call into the chat with the button that opens it.
+- `func (s *Sender) countCard(token, text string, buttons [][]Button) (*cardState, bool)` — countCard decides whether the card of this call goes out. A text already seen in this turn folds into the card that holds it; past cardCap the rest are only counted, so one turn cannot fill a chat however hard the tool loops.
+- `func (s *Sender) cardNames(first string, tokens []string) []string` — cardNames lists up to three calls that folded into one card and are not the one the card is named by, so the count line says what actually ran.
+- `func (s *Sender) foldCards(ctx context.Context)` — foldCards closes the cards of a finished turn: the card of a call that came more than once is edited to carry the count, and the calls the cap swallowed are named in one line. Neither adds a second card for the same call.
+- `func repeatedTimes(n int) string` — repeatedTimes names how often a call came after the first time, in the words a reader expects: «ещё 1 раз», «ещё 3 раза», «ещё 7 раз».
+- `func timesWord(n int) string` — timesWord is the Russian plural of «раз» for a count.
+- `func stepsWord(n int) string` — stepsWord is the Russian plural of «шаг» for a count.
 - `func (s *Sender) renameDetails(token, mid string)` — renameDetails puts the command into the message the call already has, so the chat names a call by what it ran rather than by the tool that ran it, and gains no extra message for it.
 - `func toolCallBody(items []acp.ToolCallResultItem) string` — toolCallBody is what a tool call returned, as the ACP update carries it.
