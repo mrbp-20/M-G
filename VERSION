@@ -1,10 +1,10 @@
 # Версия слоя MAX и версия Coddy, на которую он ложится.
 # Читается скриптом apply.sh; менять только вместе с содержимым overlay/.
 
-BASE_TAG=1.4.61
-BASE_COMMIT=61c0e12a81e5c8ce6a28ea40a023c39e9726a924
-LAYER_SOURCE_COMMIT=e97274e7c9ac6337dccad48812ff05e8f7382d93
+BASE_TAG=1.4.63
+BASE_COMMIT=d7586cd263a4ff500e8fdc4629b5299f44fafc5b
+LAYER_SOURCE_COMMIT=7a74730989ba3771bb5ca2fb0e6ea0d10fb0777a
 LAYER_FILES=207
 LAYER_NEW=150
 LAYER_MODIFIED=57
-LAYER_DATE=2026-12-05
+LAYER_DATE=2026-12-06
