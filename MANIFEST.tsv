@@ -127,7 +127,7 @@ external/gateway/max/pictures_test.go	new	-	49cf7414cb06d097c2e40a295681c1e44fd6
 external/gateway/max/poll.go	new	-	ef717052262dc6d475386f563bf4faac0ef78c4f8ab5a30c8e883b7b77e1669d
 external/gateway/max/poll_test.go	new	-	b3bffa985c336cc00a75fb8dd1dcd1de5639bb663ab1bce913df5818852ea199
 external/gateway/max/post_test.go	new	-	489ddf3a7bfdda2ad2710122d0b6c101d0c6200f4139011db7ffe23b0e6a1420
-external/gateway/max/quotefiles_test.go	new	-	406ddb85e2d9fa87619cfce1c20dd685fa40a1be22126f4729c71bef1683ab25
+external/gateway/max/quotefiles_test.go	new	-	64ceb981f7cef8fb6574e267a91088fbc4daa8f7f09af872db8244d6da8d0f73
 external/gateway/max/reask.go	new	-	f84755f3b485bbd8ed0dfb6faf7c05f4f30567a08be9e5d372415ca6516b1398
 external/gateway/max/reask_test.go	new	-	deacc4b43c450f6c559c522d7f01108b933121192740c8e81a9b109a8d205040
 external/gateway/max/reaskpermission_test.go	new	-	0884bd74fbf1353b9c81224b1b884571d6c3ba2dd495daf47644bc926be871f4

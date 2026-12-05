@@ -88,7 +88,7 @@ func TestReplyNote_NamesThePictureThatIsInHand(t *testing.T) {
 	b := &Bot{cfg: testCfg()}
 
 	note := b.replyNote(inbound{chatID: 485448400, userID: 19527334,
-		replyFiles: []InboundFile{{Kind: "image", Name: "photo_54744768630.webp", URL: "https://i.oneme.ru/i?r=x"}},
+		replyFiles:    []InboundFile{{Kind: "image", Name: "photo_54744768630.webp", URL: "https://i.oneme.ru/i?r=x"}},
 		replyAttached: 1})
 
 	for _, want := range []string{"отвечает на сообщение без текста", "снимок «photo_54744768630.webp»",
@@ -109,7 +109,7 @@ func TestReplyNote_SaysTheTruthWhenThePictureIsNotInHand(t *testing.T) {
 	b := &Bot{cfg: testCfg()}
 
 	note := b.replyNote(inbound{chatID: 485448400, userID: 19527334,
-		replyFiles: []InboundFile{{Kind: "image", Name: "photo_54744768630.webp"}},
+		replyFiles:    []InboundFile{{Kind: "image", Name: "photo_54744768630.webp"}},
 		replyAttached: 0})
 
 	if !strings.Contains(note, "забрать его не удалось") {
@@ -126,8 +126,8 @@ func TestReplyNote_MentionsFilesBesideTheText(t *testing.T) {
 	b := &Bot{cfg: testCfg()}
 
 	note := b.replyNote(inbound{chatID: 485448400, userID: 19527334,
-		replyTo: "Вот смета, посмотри",
-		replyFiles: []InboundFile{{Kind: "file", Name: "smeta.pdf"}},
+		replyTo:       "Вот смета, посмотри",
+		replyFiles:    []InboundFile{{Kind: "file", Name: "smeta.pdf"}},
 		replyAttached: 1})
 
 	for _, want := range []string{"дословно", "Вот смета", "К тому сообщению были приложены",
