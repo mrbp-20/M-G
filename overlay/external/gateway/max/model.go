@@ -146,10 +146,32 @@ type MessageLink struct {
 // because a reader who looks for body.text finds nothing and concludes that the
 // platform sent no text at all. That mistake was made on 01.12.2026, and the
 // quotation was declared missing when it had been in hand all along.
+//
+// Attachments are the files of the answered message, and they arrive the same
+// way the text does: inside the reply. Until 05.12.2026 this structure named
+// none of them, so an answer to a picture reached the agent as an empty
+// quotation - the person saw the picture in their own client, the agent saw
+// nothing and had to guess (quotefiles.go).
 type QuotedMessage struct {
-	Mid  string `json:"mid"`
-	Seq  int64  `json:"seq"`
-	Text string `json:"text"`
+	Mid         string            `json:"mid"`
+	Seq         int64             `json:"seq"`
+	Text        string            `json:"text"`
+	Attachments []json.RawMessage `json:"attachments,omitempty"`
+}
+
+// InboundFiles lists the attachments of the answered message.
+func (q QuotedMessage) InboundFiles() ([]InboundFile, error) {
+	return inboundFilesOf(q.Attachments)
+}
+
+// ImageAttachments lists the pictures of the answered message.
+func (q QuotedMessage) ImageAttachments() ([]ImageAttachment, error) {
+	return imageAttachmentsOf(q.Attachments)
+}
+
+// Carries reports whether the answered message had anything but text.
+func (q QuotedMessage) Carries() bool {
+	return len(q.Attachments) > 0
 }
 
 // ReplyTo is the message this one answers, when the platform says it is a reply.
@@ -207,9 +229,15 @@ var mediaKinds = map[string]bool{"image": true, "video": true, "audio": true}
 // malformed one is reported through ErrBadUpdate, so the caller logs the count
 // and carries on with the attachments that parsed.
 func (m Message) InboundFiles() ([]InboundFile, error) {
+	return inboundFilesOf(m.Body.Attachments)
+}
+
+// inboundFilesOf is the one reader of attachments, shared by a message and by
+// the message it answers: MAX describes the quoted one in the same shape.
+func inboundFilesOf(raws []json.RawMessage) ([]InboundFile, error) {
 	var out []InboundFile
 	bad := 0
-	for _, raw := range m.Body.Attachments {
+	for _, raw := range raws {
 		var a Attachment
 		if err := json.Unmarshal(raw, &a); err != nil {
 			bad++
@@ -247,7 +275,7 @@ func (m Message) InboundFiles() ([]InboundFile, error) {
 		})
 	}
 	if bad > 0 {
-		return out, fmt.Errorf("%w: %d of %d attachments skipped", ErrBadUpdate, bad, len(m.Body.Attachments))
+		return out, fmt.Errorf("%w: %d of %d attachments skipped", ErrBadUpdate, bad, len(raws))
 	}
 
 	return out, nil
@@ -264,9 +292,15 @@ type ImageAttachment struct {
 // attachment returns the images that parsed together with ErrBadUpdate, so
 // the caller can log the count and carry on rather than drop the message.
 func (m Message) ImageAttachments() ([]ImageAttachment, error) {
+	return imageAttachmentsOf(m.Body.Attachments)
+}
+
+// imageAttachmentsOf is the one reader of pictures, shared by a message and by
+// the message it answers.
+func imageAttachmentsOf(raws []json.RawMessage) ([]ImageAttachment, error) {
 	var out []ImageAttachment
 	bad := 0
-	for _, raw := range m.Body.Attachments {
+	for _, raw := range raws {
 		var a Attachment
 		if err := json.Unmarshal(raw, &a); err != nil {
 			bad++
@@ -286,7 +320,7 @@ func (m Message) ImageAttachments() ([]ImageAttachment, error) {
 		out = append(out, img)
 	}
 	if bad > 0 {
-		return out, fmt.Errorf("%w: %d of %d attachments skipped", ErrBadUpdate, bad, len(m.Body.Attachments))
+		return out, fmt.Errorf("%w: %d of %d attachments skipped", ErrBadUpdate, bad, len(raws))
 	}
 	return out, nil
 }

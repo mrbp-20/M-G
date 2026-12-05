@@ -10,7 +10,9 @@ Keep it current: a file added to the overlay, or a reason that changed, belongs 
 
 Two rules make updates cheap, and both are older than this document:
 
-1. **MAX-specific code lives in new files.** A new file cannot conflict — nobody upstream changes a file that does not exist there. Today 171 of our 229 files are new, and they are the whole adapter: `external/gateway/max/*` (including `groups.go` and `groups_stub.go`, the two bodies of the optional group support), `external/gateway/serve_max.go`, `external/gateway/serve_max_stub.go`, `external/httpserver/chat_mirror.go`, `internal/session/session_origin.go` (which reads where a session started without loading it) and its test, `features/gateway_max.feature`, `scripts/maxgw-update.sh`, `scripts/maxgw-update-all.sh` with its Windows twins `scripts/maxgw-update-all.ps1` and `.cmd` (the whole cycle: look for a new Coddy and a new layer, download, build, restart), the two CI workflows (`.github/workflows/tests-max.yaml` and `security-max.yaml`), and the documentation set: `ARCHITECTURE.md`, `ARCHITECTURE.ru.md`, `README.ru.md`, `docs/surfaces/max.md` with its Russian twin, the two handover briefs, `docs/MAX-OVERLAY.md` and `docs/max-dossier/*`.
+1. **MAX-specific code lives in new files.** A new file cannot conflict — nobody upstream changes a file that does not exist there. Today 172 of our 230 files are new, and they are the whole adapter: `external/gateway/max/*` (including `groups.go` and `groups_stub.go`, the two bodies of the optional group support), `external/gateway/serve_max.go`, `external/gateway/serve_max_stub.go`, `external/httpserver/chat_mirror.go`, `internal/session/session_origin.go` (which reads where a session started without loading it) and its test, `features/gateway_max.feature`, `scripts/maxgw-update.sh`, `scripts/maxgw-update-all.sh` with its Windows twins `scripts/maxgw-update-all.ps1` and `.cmd` (the whole cycle: look for a new Coddy and a new layer, download, build, restart), the two CI workflows (`.github/workflows/tests-max.yaml` and `security-max.yaml`), and the documentation set: `ARCHITECTURE.md`, `ARCHITECTURE.ru.md`, `README.ru.md`, `docs/surfaces/max.md` with its Russian twin, the two handover briefs, `docs/MAX-OVERLAY.md` and `docs/max-dossier/*`.
+The count is taken against the release we are pinned to (`1.4.61`), not against the tip of `upstream/main`: since 05.12.2026 the tip carries three unreleased commits of Pavel's, and measuring against it counted his work as our deletions — 2 910 of them, which is not a fact about this layer.
+
 2. **A change to somebody else's file is a hook, not a rewrite.** Two lines of registration beat a restructured function: upstream keeps moving those functions, and every line we add there is a line we pay for at the next rebase.
 
 When a change to a shared file turns out to be generic — useful to any gateway, not only to MAX — it belongs upstream as a pull request. A merged pull request removes the file from the overlay for good. That is also the road to Pavel taking the gateway itself.
@@ -243,6 +245,18 @@ Seven documentation rows are additive: the page `surfaces/max.md`, its navigatio
 |---|---:|---|
 | `internal/skills/bundled/configure-coddy/SKILL.md` | +1 −1 | MAX named among the gateways — *Pavel too* |
 | `Makefile` | +3 −1 | `gateway.max` in `TEST_TAG_SETS` and in the tag comment — *Pavel too* |
+
+## The quotation carries its own picture
+
+A reply to a photograph holds no text at all: the picture sits inside the quotation, under
+`link.message.attachments`. Until 05.12.2026 the adapter named the link's `text` and nothing else, so a
+person answering "this one" sent a sentence with no question behind it - their client showed the quoted
+photograph, the agent saw an empty quotation and had to ask which picture was meant. Nothing in that path
+touched a file upstream owns: the wire type (`model.go`), the note in the surface prompt (`replyquote.go`)
+and the intake (`dispatch.go`) are all ours. The attachment is now read from the same place the text is,
+fetched into the conversation's `Max-in/Media`, handed to the model as a part of the turn, and named under
+its own heading so a quoted picture is never mistaken for a new attachment. When the fetch fails the note
+says so instead of promising a picture the agent does not hold.
 
 ## One command for the whole cycle
 

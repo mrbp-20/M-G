@@ -4,7 +4,7 @@
 
 Порядок чтения для новичка: `bot.go` (адаптер и его настройки), `dispatch.go` (что происходит с входящим сообщением), `sender.go` (что видит чат), затем `documents.go` и `pictures.go` (файлы и картинки), `incoming.go` (файлы от человека), `client.go` (API) и `model.go` (типы обмена).
 
-Файлов: 29, типов: 53, функций: 357; с описанием в коде: 381 из 410.
+Файлов: 29, типов: 53, функций: 365; с описанием в коде: 389 из 418.
 
 ## Содержание
 
@@ -26,13 +26,13 @@
 - [external/gateway/max/lateanswer.go](#externalgatewaymaxlateanswergo) — типов: 0, функций: 1
 - [external/gateway/max/media.go](#externalgatewaymaxmediago) — типов: 1, функций: 6
 - [external/gateway/max/mirror.go](#externalgatewaymaxmirrorgo) — типов: 1, функций: 16
-- [external/gateway/max/model.go](#externalgatewaymaxmodelgo) — типов: 14, функций: 10
+- [external/gateway/max/model.go](#externalgatewaymaxmodelgo) — типов: 14, функций: 15
 - [external/gateway/max/nopreview.go](#externalgatewaymaxnopreviewgo) — типов: 0, функций: 2
 - [external/gateway/max/outbox.go](#externalgatewaymaxoutboxgo) — типов: 2, функций: 6
 - [external/gateway/max/pictures.go](#externalgatewaymaxpicturesgo) — типов: 1, функций: 2
 - [external/gateway/max/poll.go](#externalgatewaymaxpollgo) — типов: 1, функций: 3
 - [external/gateway/max/reask.go](#externalgatewaymaxreaskgo) — типов: 0, функций: 5
-- [external/gateway/max/replyquote.go](#externalgatewaymaxreplyquotego) — типов: 0, функций: 1
+- [external/gateway/max/replyquote.go](#externalgatewaymaxreplyquotego) — типов: 0, функций: 4
 - [external/gateway/max/resume.go](#externalgatewaymaxresumego) — типов: 4, функций: 25
 - [external/gateway/max/sender.go](#externalgatewaymaxsendergo) — типов: 4, функций: 48
 - [external/gateway/max/stop.go](#externalgatewaymaxstopgo) — типов: 0, функций: 10
@@ -428,7 +428,7 @@
 - `type Update struct` — Update is one event from GET /updates. The message and callback bodies stay raw on purpose: the adapter parses what it needs when it needs it, so an odd field inside a body cannot fail the whole page (see client.go), and a poll pays only for the fields it reads.
 - `type Message struct` — Message is the part of a MAX message the bot reads.
 - `type MessageLink struct` — MessageLink ties a message to another one. The platform sends Type "reply" for a message written as an answer, and the quoted message inside.
-- `type QuotedMessage struct` — QuotedMessage is what sits inside the link: the message the person answered. MAX gives its text directly, and not under a body - a detail worth naming, because a reader who looks for body.text finds nothing and concludes that the platform sent no text at all. That mistake was made on 01.12.2026, and the quotation was declared missing when it had been in hand all along.
+- `type QuotedMessage struct` — QuotedMessage is what sits inside the link: the message the person answered. MAX gives its text directly, and not under a body - a detail worth naming, because a reader who looks for body.text finds nothing and concludes that the platform sent no text at all. That mistake was made on 01.12.2026, and the quotation was declared missing when it had been in hand all along. Attachments are the files of the answered message, and they arrive the same way the text does: inside the reply. Until 05.12.2026 this structure named none of them, so an answer to a picture reached the agent as an empty quotation - the person saw the picture in their own client, the agent saw nothing and had to guess (quotefiles.go).
 - `type Text struct` — Text is a message's text body and any attachments it carries.
 - `type Attachment struct` — Attachment is one entry in message.body.attachments. The payload stays raw so an odd attachment cannot fail the whole message body. Name, size, duration and transcription sit beside the payload, not inside it: MAX puts them at the attachment level.
 - `type InboundFile struct` — InboundFile is one attachment of an incoming message, ready to be saved: what it is, where to fetch it and how it was called. The gateway saves whatever a person sends - picture, document, sound or video - so the agent works with the file itself instead of being told about it.
@@ -448,9 +448,14 @@
 - `func (u Update) From() User` — From is the person an update came from: the update's own user when it carries one, the message's sender otherwise.
 - `func (u Update) MessageKey() string` — MessageKey is the identity of the message an update carries. MAX sends the id of a created message inside message.body.mid and keeps the update's own message_id for other types, so the two are read in that order: a created message keyed on the update's field alone would key on an empty string and be dropped by the de-duplication that reads it.
 - `func (u Update) fallbackKey() string` — fallbackKey names a message the platform left without an id: MAX sends a voice message exactly like that. Such a message must still be answered, and answered once, so the name is built from what the update does carry - it repeats only when the same person sends the same amount of text in the same second.
+- `func (q QuotedMessage) InboundFiles() ([]InboundFile, error)` — InboundFiles lists the attachments of the answered message.
+- `func (q QuotedMessage) ImageAttachments() ([]ImageAttachment, error)` — ImageAttachments lists the pictures of the answered message.
+- `func (q QuotedMessage) Carries() bool` — Carries reports whether the answered message had anything but text.
 - `func (m Message) ReplyTo() QuotedMessage` — ReplyTo is the message this one answers, when the platform says it is a reply. An empty text means the person answered something the platform described but did not quote: the caller says nothing rather than inventing the question.
 - `func (m Message) InboundFiles() ([]InboundFile, error)` — InboundFiles lists every attachment of the message the gateway can fetch. A malformed one is reported through ErrBadUpdate, so the caller logs the count and carries on with the attachments that parsed.
+- `func inboundFilesOf(raws []json.RawMessage) ([]InboundFile, error)` — inboundFilesOf is the one reader of attachments, shared by a message and by the message it answers: MAX describes the quoted one in the same shape.
 - `func (m Message) ImageAttachments() ([]ImageAttachment, error)` — ImageAttachments lists image attachments of the message. A malformed attachment returns the images that parsed together with ErrBadUpdate, so the caller can log the count and carry on rather than drop the message.
+- `func imageAttachmentsOf(raws []json.RawMessage) ([]ImageAttachment, error)` — imageAttachmentsOf is the one reader of pictures, shared by a message and by the message it answers.
 - `func (u User) DisplayName() string` — DisplayName names a person in a quote or a log, preferring the card's own name and falling back to the handle.
 
 ## external/gateway/max/nopreview.go
@@ -513,7 +518,10 @@
 
 ### Функции
 
-- `func (b *Bot) replyNote(in inbound) string` — replyNote tells the agent which message the person is answering. Until 01.12.2026 it was never told. MAX sends the quoted message inside the reply itself - identifier, sequence and text - and the adapter's message structure named none of it, so the quotation was dropped on the way in: an answer to a message written a week earlier arrived as a sentence out of nowhere, and the agent guessed at the question instead of reading it. The person, meanwhile, saw the quotation in their own client and had every reason to think the bot could see it too. Like the identity note, this rides in the surface system prompt rather than in the message text: what the person wrote stays exactly as written, and the quotation is a fact about the message, not words put into their mouth.
+- `func (b *Bot) replyNote(in inbound) string` — replyNote tells the agent which message the person is answering. Until 01.12.2026 it was never told. MAX sends the quoted message inside the reply itself - identifier, sequence and text - and the adapter's message structure named none of it, so the quotation was dropped on the way in: an answer to a message written a week earlier arrived as a sentence out of nowhere, and the agent guessed at the question instead of reading it. The person, meanwhile, saw the quotation in their own client and had every reason to think the bot could see it too. Text was the whole story until 05.12.2026, when the same gap turned up one shape further: a reply to a photograph carries no text at all, only the picture inside the quotation. The agent was told nothing, the answer said nothing about the picture, and the person had to point it out. Now the note names the answered attachment, and the file itself rides into the turn (dispatch.go) - so "this one" means the picture they quoted. Like the identity note, this rides in the surface system prompt rather than in the message text: what the person wrote stays exactly as written, and the quotation is a fact about the message, not words put into their mouth.
+- `func (b *Bot) quotedFilesNote(in inbound) string` — quotedFilesNote speaks about an answered message that had no text at all. It says whether the file is in hand, because a promise the agent cannot keep is worse than a plain "only the words reached me".
+- `func quotedFileNames(files []InboundFile) string` — quotedFileNames names the attachments of the answered message the way a person reads them: "снимок «photo_54744768630.webp»".
+- `func quotedBlock(saved []savedFile) string` — quotedBlock lists the files of the answered message apart from the person's own attachments. Two sets of files in one turn are told apart by their heading: without it the agent takes the quoted picture for a new one, and a question about "this" reads as a question about nothing.
 
 ## external/gateway/max/resume.go
 

@@ -63,6 +63,18 @@ type inbound struct {
 	// 01.12.2026 the adapter did not read it and the agent answered a sentence
 	// that seemed to come out of nowhere (replyquote.go).
 	replyTo string
+	// replyFiles are the attachments of the answered message. MAX sends them
+	// inside the reply too, and until 05.12.2026 the adapter dropped them: an
+	// answer to a picture arrived as an empty quotation and the agent had no way
+	// to know which picture was meant (replyquote.go).
+	replyFiles []InboundFile
+	// replyImages are the pictures among those attachments, kept apart because
+	// they are fetched and handed to the model as parts, not streamed to disk
+	// like a document (media.go).
+	replyImages []ImageAttachment
+	// replyAttached counts the answered files that reached the disk, so the note
+	// says plainly whether the agent holds the picture or only its name.
+	replyAttached int
 }
 
 // Handle routes one update. It satisfies the Handler the poll loop hands
@@ -178,14 +190,28 @@ func (b *Bot) handleMessage(ctx context.Context, u Update) error {
 		b.log.Debug("max: update has malformed attachments", "err", fileErr,
 			"user", userID, "chat", chatID)
 	}
+	quote := m.ReplyTo()
 	in := inbound{chatID: chatID, userID: userID, isGroup: isGroup, userName: sender.DisplayName(),
 		text: text, images: images, files: files, parts: 1,
-		replyTo: strings.TrimSpace(m.ReplyTo().Text)}
-	if in.replyTo != "" {
+		replyTo: strings.TrimSpace(quote.Text)}
+	if quoted, qErr := quote.InboundFiles(); qErr == nil {
+		in.replyFiles = quoted
+	} else {
+		b.log.Debug("max: the answered message has a malformed attachment", "err", qErr,
+			"chat", chatID, "user", userID)
+	}
+	if pictures, qErr := quote.ImageAttachments(); qErr == nil {
+		in.replyImages = pictures
+	} else {
+		b.log.Debug("max: the answered message has a malformed picture", "err", qErr,
+			"chat", chatID, "user", userID)
+	}
+	if in.replyTo != "" || len(in.replyFiles) > 0 {
 		// The fact is written down, the quotation itself is not: a reply to a
 		// long message would put a page in the log for every answer.
 		b.log.Debug("max: the message answers another one",
-			"chat", chatID, "user", userID, "runes", len([]rune(in.replyTo)))
+			"chat", chatID, "user", userID, "runes", len([]rune(in.replyTo)),
+			"files", len(in.replyFiles))
 	}
 	in.command, in.args = parseCommand(text)
 	if in.command != "" && !knownCommand(in.command) {
@@ -564,6 +590,45 @@ func (b *Bot) processMessage(ctx context.Context, in inbound, key string) {
 			b.reply(ctx, in, "⚠️ "+note)
 		}
 	}
+	// The message the person answered may carry a picture of its own, and MAX
+	// sends it inside the reply. Without fetching it the agent is told that the
+	// quotation is empty and cannot know which picture the person means - the
+	// case reported on 05.12.2026, when a reply to one photograph arrived as two
+	// other photographs and a sentence (replyquote.go).
+	var quotedSaved []savedFile
+	if len(in.replyFiles) > 0 && cwd != "" {
+		if len(in.replyImages) > 0 {
+			pictures, failed, err := b.downloadImages(tctx, in.replyImages)
+			if err != nil {
+				// A quotation is worth a warning, not a dead turn: the person's
+				// own words still reach the agent.
+				b.log.Warn("max: the answered picture is not fetchable", "file", failed, "err", err,
+					"session", st.GetID(), "chat", in.chatID)
+			}
+			for _, img := range pictures {
+				imageParts = append(imageParts, img.Part)
+				got, saveErr := b.saveIncoming(cwd, "image", img.Name, img.Data)
+				if saveErr != nil {
+					b.log.Warn("max: the answered picture not saved", "name", img.Name, "err", saveErr)
+					continue
+				}
+				quotedSaved = append(quotedSaved, got)
+			}
+		}
+		var quotedRest []InboundFile
+		for _, f := range in.replyFiles {
+			if f.Kind != "image" {
+				quotedRest = append(quotedRest, f)
+			}
+		}
+		if len(quotedRest) > 0 {
+			got, refusals := b.receiveFiles(tctx, cwd, quotedRest)
+			quotedSaved = append(quotedSaved, got...)
+			for _, note := range refusals {
+				b.reply(ctx, in, "⚠️ "+note)
+			}
+		}
+	}
 	if cwd == "" && (hasImages || len(in.files) > 0) {
 		// Nothing to attach the file to: a conversation without a working
 		// directory has nowhere to keep it, and writing beside the gateway
@@ -572,6 +637,10 @@ func (b *Bot) processMessage(ctx context.Context, in inbound, key string) {
 			"session", st.GetID(), "images", len(in.images), "files", len(in.files))
 	}
 	text += incomingBlock(saved)
+	text += quotedBlock(quotedSaved)
+	// The note is built after the files, so it tells the truth about whether the
+	// answered picture is in hand or only named.
+	in.replyAttached = len(quotedSaved)
 
 	params := acp.SessionPromptParams{
 		SessionID:  st.GetID(),

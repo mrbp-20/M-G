@@ -2,7 +2,7 @@
 
 **Русская версия: [README.ru.md](README.ru.md)** — тот же документ по-русски.
 
-This is not a copy of Coddy: a layer of 206 files adds a gateway for the MAX messenger to Coddy. Coddy
+This is not a copy of Coddy: a layer of 207 files adds a gateway for the MAX messenger to Coddy. Coddy
 itself comes from its own repository —
 [coddy-project/coddy-agent](https://github.com/coddy-project/coddy-agent). The layer is applied on top,
 after which a build with the `gateway.max` tag produces a binary with the gateway.
@@ -11,8 +11,8 @@ after which a build with the `gateway.max` tag produces a binary with the gatewa
 
 | Item | Why |
 |---|---|
-| `overlay/` | 206 files at the same paths as in Coddy: 149 new and 57 replaced |
-| `MANIFEST.tsv` | for every file: path, kind, sha256 of the Coddy 1.4.61 file, sha256 of ours; 207 manifest rows in all, the header included |
+| `overlay/` | 207 files at the same paths as in Coddy: 150 new and 57 replaced |
+| `MANIFEST.tsv` | for every file: path, kind, sha256 of the Coddy 1.4.61 file, sha256 of ours; 208 manifest rows in all, the header included |
 | `apply.sh` | version check, layer application, build (Linux, WSL2) |
 | `apply.ps1`, `apply.cmd` | the same for Windows: PowerShell and a cmd wrapper |
 | `VERSION` | the Coddy version the layer fits, and the layer's own version |
