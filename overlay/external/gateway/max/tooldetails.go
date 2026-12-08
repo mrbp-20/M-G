@@ -31,9 +31,17 @@ const (
 	// so a long one does not fill the chat before it is expanded.
 	detailTitleRunes = 220
 	// detailCommandRunes is how much of the command the opened call shows: the
-	// web prints it whole in a code block, a message has 4000 runes for the
+	// web prints it whole in a code block, a message has 4000 units for the
 	// command and the page of output together.
 	detailCommandRunes = 1200
+	// detailPageLineRunes is what the "Страница N из M" line is reserved: the
+	// page count is known only after the pages are cut, so the room it takes is
+	// kept aside before the output is measured (cross-review 06.12.2026).
+	detailPageLineRunes = 60
+	// detailPageMin is the smallest page worth opening: below it a page is a
+	// fragment nobody can read, and a call whose command ate the whole budget
+	// still shows something.
+	detailPageMin = 400
 	// detailKeep is how many calls the store keeps: a chat reads the last few,
 	// and a bot that runs for weeks must not grow without a bound.
 	detailKeep = 200
@@ -184,26 +192,76 @@ func (s *detailStore) setTitle(token, title string) bool {
 
 // detailPages cuts a call's output into pages that each fit one message,
 // preferring to end a page on a line break so a line is not split in two.
-func detailPages(body string) []string {
-	body = strings.TrimRight(body, "\n")
+// detailsHead is what stands above the output of an opened call: the call's one
+// line, the repeat count when there is one, and the command in full when the
+// one-line title had to shorten it. The head is measured before the output is
+// cut, so the two together fit one message (cross-review 06.12.2026).
+func detailsHead(d toolDetail) string {
+	title := detailTitle(d)
+	var sb strings.Builder
+	sb.WriteString(icon(d) + " " + title + "\n\n")
+	if fold := strings.TrimSpace(d.Fold); fold != "" {
+		sb.WriteString("🔁 " + fold + "\n\n")
+	}
+	// The command in full, when the one-line title had to shorten it: this is
+	// the half of a call the web shows above the output, and a chat would
+	// otherwise lose what was run.
+	if cmd := strings.TrimSpace(d.Command); cmd != "" && oneLine(cmd) != title {
+		sb.WriteString("Команда:\n" + truncateRunes(cmd, detailCommandRunes) + "\n\n")
+	}
+
+	return sb.String()
+}
+
+func detailPages(d toolDetail) []string {
+	body := strings.TrimRight(d.Body, "\n")
 	if strings.TrimSpace(body) == "" {
 		return []string{""}
 	}
+	// A page holds what the head above it and the page line below it leave of the
+	// message budget, counted in the units the platform counts. splitText is the
+	// same cutting an answer takes, so a page can never be longer than a message
+	// may be (cross-review 06.12.2026).
+	limit := detailPageRunes
+	if room := maxTextRunes - sentUnits(detailsHead(d)) - detailPageLineRunes; room < limit {
+		limit = room
+	}
+	if limit < detailPageMin {
+		limit = detailPageMin
+	}
+	// The pages hold the output between them, character for character: a page cut
+	// that trims what stands between two pages loses lines of the output, which is
+	// the one thing a details view exists to show (the answer's own splitText
+	// trims, and trimming is right for prose and wrong here).
 	runes := []rune(body)
-	pages := make([]string, 0, len(runes)/detailPageRunes+1)
-	for len(runes) > detailPageRunes {
-		cut := detailPageRunes
-		for i := detailPageRunes - 1; i > detailPageRunes/2; i-- {
-			if runes[i] == '\n' {
-				cut = i
-				break
-			}
+	pages := make([]string, 0, len(runes)/limit+1)
+	for len(runes) > 0 {
+		cut := sentCut(runes, limit)
+		if cut <= 0 {
+			cut = 1
 		}
 		pages = append(pages, string(runes[:cut]))
 		runes = runes[cut:]
 	}
 
-	return append(pages, string(runes))
+	return pages
+}
+
+// sentCut is how many runes of r fit in limit units of the form that is sent,
+// preferring to stop after a line break in the second half so a page reads as
+// whole lines. It cuts, it does not trim.
+func sentCut(r []rune, limit int) int {
+	cut := unitsFitForSend(r, limit)
+	if cut >= len(r) {
+		return len(r)
+	}
+	for i := cut - 1; i > cut/2; i-- {
+		if r[i] == '\n' {
+			return i + 1
+		}
+	}
+
+	return cut
 }
 
 // detailsCallback builds the payload of one details button: page 0 opens the
@@ -251,29 +309,31 @@ func detailsView(token string, d toolDetail, page int) (string, [][]Button) {
 		}
 		return text, [][]Button{{{Text: buttonText(d), Payload: detailsCallback(token, 0)}}}
 	}
-	pages := detailPages(d.Body)
+	pages := detailPages(d)
 	if page < 0 || page >= len(pages) {
 		page = 0
 	}
-	var sb strings.Builder
-	sb.WriteString(icon(d) + " " + title + "\n\n")
-	if fold := strings.TrimSpace(d.Fold); fold != "" {
-		sb.WriteString("🔁 " + fold + "\n\n")
-	}
-	// The command in full, when the one-line title had to shorten it: this is
-	// the half of a call the web shows above the output, and a chat would
-	// otherwise lose what was run.
-	if cmd := strings.TrimSpace(d.Command); cmd != "" && oneLine(cmd) != title {
-		sb.WriteString("Команда:\n" + truncateRunes(cmd, detailCommandRunes) + "\n\n")
-	}
-	if body := strings.TrimSpace(pages[page]); body != "" {
-		sb.WriteString(body)
-	} else {
-		sb.WriteString("(вывода нет)")
-	}
+	head := detailsHead(d)
+	pageLine := ""
 	if len(pages) > 1 {
-		sb.WriteString("\n\nСтраница " + strconv.Itoa(page+1) + " из " + strconv.Itoa(len(pages)))
+		pageLine = "\n\nСтраница " + strconv.Itoa(page+1) + " из " + strconv.Itoa(len(pages))
 	}
+	body := strings.TrimSpace(pages[page])
+	if body == "" {
+		body = "(вывода нет)"
+	}
+	// The head and the page line are paid for first; what is left is the room the
+	// output has. The three together never pass the message budget, counted in
+	// the units the platform counts (cross-review 06.12.2026): a rune count let
+	// 1200 of command plus 3500 of output leave as one message the API refuses,
+	// and the person who pressed the button got nothing at all.
+	if room := maxTextRunes - sentUnits(head) - sentUnits(pageLine); sentUnits(body) > room {
+		body = clipSent(body, room)
+	}
+	var sb strings.Builder
+	sb.WriteString(head)
+	sb.WriteString(body)
+	sb.WriteString(pageLine)
 	row := make([]Button, 0, 3)
 	if page > 0 {
 		row = append(row, Button{Text: "◀", Payload: detailsCallback(token, page-1)})

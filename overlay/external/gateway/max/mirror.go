@@ -243,6 +243,11 @@ func (b *Bot) chatSender(sessionID string) (*Sender, func()) {
 		return chat, chat.Flush
 	}
 	if st, err := b.runner.EnsureHTTPSession(ctx, sessionID, dir); err == nil {
+		// The same session answers both questions. Without files a document the
+		// agent made in a browser, console or background turn has no road to the
+		// chat at all: sendFiles sees no session, warns, and the person reads an
+		// answer whose file never came (cross-review 06.12.2026).
+		chat.files = st
 		chat.pictures = st
 	}
 

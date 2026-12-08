@@ -234,6 +234,8 @@ func (s *Sender) postDocument(sessionDir string, file session.ToolFile) {
 	token, err := s.c.UploadFile(ctx, name, mimeType, artifact.Size, handle)
 	if err != nil {
 		s.b.log.Warn("max: send file", "kind", kind, "name", name, "size", artifact.Size, "err", err)
+		s.tellFileLost(name)
+
 		return
 	}
 	mid, attempts, err := s.sendFileMessage(ctx, Outgoing{
@@ -243,8 +245,11 @@ func (s *Sender) postDocument(sessionDir string, file session.ToolFile) {
 	}, pauses)
 	if err != nil {
 		// The copy stays in the messenger's storage with nobody to send it and
-		// no call to delete it: the log is where an orphan is recorded.
+		// no call to delete it: the log is where an orphan is recorded, and the
+		// chat is told the file did not come (cross-review 06.12.2026).
 		s.b.log.Warn("max: upload token unused", "kind", kind, "name", name, "size", artifact.Size, "err", err)
+		s.tellFileLost(name)
+
 		return
 	}
 	s.b.log.Info("max: file sent", "kind", kind, "name", name, "size", artifact.Size, "mid", mid,
@@ -278,12 +283,17 @@ func (s *Sender) sendFileMessage(ctx context.Context, out Outgoing, pauses []tim
 
 // documentCaption is the name first and what the client wrote after it, cut at
 // the message budget with an ellipsis so the API never refuses the length.
+//
+// The budget is counted the way the answer splitting counts it (splitText): in
+// the units MAX itself uses, on the text as it leaves the machine. A rune count
+// let 4000 emoji arrive as 8000 units, the platform then refused the message
+// carrying the file, and the refusal was silent (cross-review 06.12.2026).
 func documentCaption(name, written string) string {
 	caption := name
 	if text := strings.TrimSpace(written); text != "" {
 		caption += "\n\n" + text
 	}
-	return clipRunes(caption, maxTextRunes)
+	return clipSent(caption, maxTextRunes)
 }
 
 // documentName is what the chat calls the file: the name the client gave, the
@@ -382,6 +392,20 @@ func kindWord(kind string) string {
 
 // refuseFile says in the chat why a file did not arrive, naming what it was. The
 // turn goes on: one file's refusal is not the answer's failure.
+// tellFileLost says in the chat that a document did not go. A file the person
+// waited for and did not get is a refusal, and a refusal nobody hears is what
+// the gateway promises never to do. One line per file, and it is sent to a
+// card-less group too: a card hides the command, not the loss (cross-review
+// 06.12.2026).
+func (s *Sender) tellFileLost(name string) {
+	ctx, cancel := context.WithTimeout(s.ctx, settleTimeout)
+	defer cancel()
+	text := "⚠️ Файл «" + name + "» не ушёл: мессенджер отказал. Текст ответа выше."
+	if _, err := s.c.Send(ctx, Outgoing{Target: s.target, Text: text}); err != nil {
+		s.b.log.Warn("max: say the file was lost", "name", name, "err", err)
+	}
+}
+
 func (s *Sender) refuseFile(name, kind, reason string) {
 	s.b.log.Warn("max: file refused", "kind", kind, "name", name, "reason", reason)
 	ctx, cancel := context.WithTimeout(s.ctx, settleTimeout)

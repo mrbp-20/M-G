@@ -234,8 +234,11 @@ func TestDocumentCaption(t *testing.T) {
 	}
 	long := strings.Repeat("я", maxTextRunes+500)
 	got := documentCaption("Счет.pdf", long)
-	if n := utf8.RuneCountInString(got); n != maxTextRunes {
-		t.Errorf("cut caption is %d runes, want %d", n, maxTextRunes)
+	if n := utf8.RuneCountInString(got); n > maxTextRunes {
+		t.Errorf("cut caption is %d runes, over the %d a message takes", n, maxTextRunes)
+	}
+	if n := sentUnits(got); n > maxTextRunes {
+		t.Errorf("cut caption is %d units of the form that is sent, over %d", n, maxTextRunes)
 	}
 	if !strings.HasPrefix(got, "Счет.pdf\n\n") {
 		t.Errorf("the name must survive the cut: %q", got[:20])

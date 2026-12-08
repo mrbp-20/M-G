@@ -37,7 +37,7 @@
           },
           "type": {
             "type": "string",
-            "description": "Wire protocol for this provider. Use \"openai\" for configurable OpenAI-compatible endpoints (OpenAI, DeepSeek, Groq, Ollama, llama.cpp, LM Studio), \"anthropic\" for Anthropic, \"neuraldeep\" for NeuralDeep's OpenAI-compatible API at one of its two official deployments (selected with api_base), \"opencode\" for the OpenCode Go/Console gateway (account device login or a service account key, its models served over the Responses, Anthropic, Google or OpenAI-compatible protocol per model id and gateway; api_base picks Go or Console), \"codex\" for ChatGPT OAuth against the official Codex backend (Responses API), \"devin\" for a Devin (Cognition) account signed in through the browser or the Devin CLI, served by the Devin API server (see https://coddy.dev/docs/features/devin), \"kimi\" for Kimi Code subscription or Kimi Platform keys (see https://coddy.dev/docs/features/kimi), or \"acp\" for a local agent that speaks the Agent Client Protocol on stdio (claude-agent-acp, codex-acp, opencode acp, coddy acp), named in the acp block; see https://coddy.dev/docs/features/acp-provider.",
+            "description": "Wire protocol for this provider. Use \"openai\" for configurable OpenAI-compatible endpoints (OpenAI, DeepSeek, Groq, Ollama, llama.cpp, LM Studio), \"anthropic\" for Anthropic, \"neuraldeep\" for NeuralDeep's OpenAI-compatible API at one of its two official deployments (selected with api_base), \"opencode\" for the OpenCode Go/Console gateway (account device login or a service account key, its models served over the Responses, Anthropic, Google or OpenAI-compatible protocol per model id and gateway; api_base picks Go or Console), \"codex\" for ChatGPT OAuth against the official Codex backend (Responses API), \"devin\" for a Devin (Cognition) account signed in through the browser or the Devin CLI, served by the Devin API server (see https://coddy.dev/docs/features/devin), \"kimi\" for Kimi Code subscription or Kimi Platform keys (see https://coddy.dev/docs/features/kimi), \"acp\" for a local agent that speaks the Agent Client Protocol on stdio (claude-agent-acp, codex-acp, opencode acp, coddy acp), named in the acp block, or \"cursor\" for the Cursor CLI agent over ACP; see https://coddy.dev/docs/features/acp-provider.",
             "enum": [
               "openai",
               "anthropic",
@@ -46,7 +46,8 @@
               "codex",
               "devin",
               "kimi",
-              "acp"
+              "acp",
+              "cursor"
             ]
           },
           "mode": {
@@ -74,7 +75,7 @@
           },
           "api_base": {
             "type": "string",
-            "description": "Optional base URL override. For type \"openai\" include /v1 (e.g. http://localhost:11434/v1); for type \"anthropic\" an Anthropic-compatible gateway (default https://api.anthropic.com). For type \"neuraldeep\" it selects the deployment: https://api.neuraldeep.ru/v1 (Russia, the default) or https://api.neuraldeep.tech/v1 (the international mirror); any other value falls back to the default. For type \"opencode\" it selects the gateway: https://opencode.ai/inference/go/v1 (the Go subscription, the default) or https://opencode.ai/inference/v1 (pay-as-you-go Console); any other value falls back to the default. For type \"kimi\", subscription rejects api_base; Platform requests use the endpoint selected by region rather than api_base. Ignored for types \"codex\" and \"devin\", which always use their official endpoints, and for type \"acp\", whose agent runs on this machine."
+            "description": "Optional base URL override. For type \"openai\" include /v1 (e.g. http://localhost:11434/v1); for type \"anthropic\" an Anthropic-compatible gateway (default https://api.anthropic.com). For type \"neuraldeep\" it selects the deployment: https://api.neuraldeep.ru/v1 (Russia, the default) or https://api.neuraldeep.tech/v1 (the international mirror); any other value falls back to the default. For type \"opencode\" it selects the gateway: https://opencode.ai/inference/go/v1 (the Go subscription, the default) or https://opencode.ai/inference/v1 (pay-as-you-go Console); any other value falls back to the default. For type \"kimi\", subscription rejects api_base; Platform requests use the endpoint selected by region rather than api_base. Ignored for types \"codex\" and \"devin\", which always use their official endpoints, and for types \"acp\" and \"cursor\", whose agent runs on this machine."
           },
           "user_agent": {
             "type": "string",
@@ -89,20 +90,20 @@
           },
           "api_key": {
             "type": "string",
-            "description": "Provider secret. A literal key, a \"${ENV}\" reference expanded at load time, or empty to read NAME_API_KEY at LLM call time. Resolution order: api_key -> api_key_command stdout -> NAME_API_KEY. For type \"devin\" it is a Devin session token and, when set, wins over the browser login and the Devin CLI login. For type \"opencode\" an explicit key wins over the login `coddy providers login opencode` stored. For type \"kimi\", Platform uses a Platform API key; subscription rejects api_key and does not use NAME_API_KEY. Ignored for type \"codex\", which signs in with ChatGPT, and for type \"acp\", whose agent signs in on its own."
+            "description": "Provider secret. A literal key, a \"${ENV}\" reference expanded at load time, or empty to read NAME_API_KEY at LLM call time. Resolution order: api_key -> api_key_command stdout -> NAME_API_KEY. For type \"devin\" it is a Devin session token and, when set, wins over the browser login and the Devin CLI login. For type \"opencode\" an explicit key wins over the login `coddy providers login opencode` stored. For type \"kimi\", Platform uses a Platform API key; subscription rejects api_key and does not use NAME_API_KEY. Ignored for type \"codex\", which signs in with ChatGPT, and for types \"acp\" and \"cursor\", whose agent signs in on its own."
           },
           "api_key_command": {
             "type": "string",
-            "description": "Optional credential-helper command. When api_key is empty it runs via the detected host shell (pwsh, powershell, or cmd on Windows; bash or sh elsewhere) and the trimmed stdout is used as the key. On failure resolution falls back to NAME_API_KEY. For type \"kimi\", Platform can use this command; subscription rejects it. Never run for types \"codex\" and \"acp\", which take no key."
+            "description": "Optional credential-helper command. When api_key is empty it runs via the detected host shell (pwsh, powershell, or cmd on Windows; bash or sh elsewhere) and the trimmed stdout is used as the key. On failure resolution falls back to NAME_API_KEY. For type \"kimi\", Platform can use this command; subscription rejects it. Never run for types \"codex\", \"acp\" and \"cursor\", which take no key."
           },
           "proxy": {
             "type": "string",
-            "description": "inherit (the default, the same as leaving the key out), none, or a proxy URL: http://, https://, socks5:// or socks5h://. inherit follows the proxy the environment of the Coddy process names - HTTPS_PROXY, HTTP_PROXY and NO_PROXY, never for a loopback address; ALL_PROXY is not read. none connects directly and ignores those variables. A proxy URL sends every request of this row through that proxy, NO_PROXY and loopback included; with SOCKS the proxy resolves host names. The setting covers every request of the provider: its completions, its model list, its account usage and its sign-in. For type \"acp\" the agent makes its own requests: inherit leaves the proxy variables of Coddy's environment as they are, ALL_PROXY included, a proxy URL is passed to it as HTTPS_PROXY and HTTP_PROXY, with NO_PROXY set to the loopback addresses and ALL_PROXY removed, none removes the proxy variables from its environment, and whether the agent honours them is up to the agent.",
+            "description": "inherit (the default, the same as leaving the key out), none, or a proxy URL: http://, https://, socks5:// or socks5h://. inherit follows the proxy the environment of the Coddy process names - HTTPS_PROXY, HTTP_PROXY and NO_PROXY, never for a loopback address; ALL_PROXY is not read. none connects directly and ignores those variables. A proxy URL sends every request of this row through that proxy, NO_PROXY and loopback included; with SOCKS the proxy resolves host names. The setting covers every request of the provider: its completions, its model list, its account usage and its sign-in. For types \"acp\" and \"cursor\" the agent makes its own requests: inherit leaves the proxy variables of Coddy's environment as they are, ALL_PROXY included, a proxy URL is passed to it as HTTPS_PROXY and HTTP_PROXY, with NO_PROXY set to the loopback addresses and ALL_PROXY removed, none removes the proxy variables from its environment, and whether the agent honours them is up to the agent.",
             "default": "inherit"
           },
           "timeout_ms": {
             "type": "integer",
-            "description": "Optional bound on each LLM HTTP request to this provider, including the streamed body read; for type \"acp\", on each prompt the agent answers. 0 (the default) sets no client timeout, so slow prompt processing on large contexts is never cut short.",
+            "description": "Optional bound on each LLM HTTP request to this provider, including the streamed body read; for types \"acp\" and \"cursor\", on each prompt the agent answers. 0 (the default) sets no client timeout, so slow prompt processing on large contexts is never cut short.",
             "default": 0,
             "minimum": 0
           },
@@ -120,15 +121,15 @@
               "null"
             ],
             "additionalProperties": false,
-            "description": "The agent a provider of type \"acp\" runs: a local program that speaks the Agent Client Protocol on stdio, started on the first call and kept for every session of the row (one per session with process: per_session, one per workspace when a value names ${CWD}), stopped after idle_timeout_ms without a call. Read only on a row of type acp; see https://coddy.dev/docs/features/acp-provider.",
+            "description": "The agent a provider of type \"acp\" or \"cursor\" runs: a local program that speaks the Agent Client Protocol on stdio, started on the first call and kept for every session of the row (one per session with process: per_session, one per workspace when a value names ${CWD}), stopped after idle_timeout_ms without a call. A cursor row may omit this block and use Cursor defaults; see https://coddy.dev/docs/features/acp-provider.",
             "properties": {
               "command": {
                 "type": "string",
-                "description": "The agent program (looked up on PATH), for example claude-agent-acp, codex-acp, opencode or coddy. Required for type acp."
+                "description": "The agent program (looked up on PATH), for example claude-agent-acp, codex-acp, opencode or coddy. Required for type acp; type cursor defaults to agent."
               },
               "args": {
                 "type": "array",
-                "description": "Arguments after the command, for example [acp] for opencode and coddy.",
+                "description": "Arguments after the command, for example [acp] for opencode and coddy. For type cursor, when command and args are empty, the default is [acp].",
                 "items": {
                   "type": "string"
                 }
@@ -146,7 +147,7 @@
               },
               "auth_method": {
                 "type": "string",
-                "description": "The id of the authentication method Coddy passes to the ACP authenticate call after initialize, for an agent that refuses a session until a client authenticates it (codex-acp: api-key, with OPENAI_API_KEY in env). Empty calls none: the agent uses the sign-in it has on its own."
+                "description": "The id of the authentication method Coddy passes to the ACP authenticate call after initialize, for an agent that refuses a session until a client authenticates it (codex-acp: api-key, with OPENAI_API_KEY in env). For type acp, empty calls none and the agent uses its own sign-in. For type cursor, empty defaults to cursor_login."
               },
               "permissions": {
                 "type": "string",
@@ -161,7 +162,7 @@
               "modes": {
                 "type": "object",
                 "additionalProperties": false,
-                "description": "The agent's own mode (an ACP mode id, such as plan or read-only) for each Coddy session mode. An empty modes.agent keeps the agent's default mode. modes.plan and modes.ask must name a read-only mode of the agent; without it a turn in that mode is refused.",
+                "description": "The agent's own mode (an ACP mode id, such as plan or read-only) for each Coddy session mode. An empty modes.agent keeps the agent's default mode. modes.plan and modes.ask must name a read-only mode of the agent; without it a turn in that mode is refused. For type cursor, empty modes.plan and modes.ask default to plan and ask respectively.",
                 "properties": {
                   "agent": {
                     "type": "string",
@@ -1313,7 +1314,7 @@
         "result_eviction": {
           "type": "object",
           "title": "Tool result eviction",
-          "description": "Collapses superseded tool results to short placeholders when building the LLM request (the persisted transcript is never rewritten), so paging a large file, a wide search or a fan-out of directory listings cannot pin dead lines in every later turn. Read and grep results survive while the model marks them (keep_result, or keep:true) or they are among the most recent; the listings of glob, print_tree, websearch and webfetch survive within the latest three steps that hold one, and up to three more while the next batch fills (a step is one assistant message with every result of its tool calls). A write invalidates earlier reads, greps and file listings that covered what it changed.",
+          "description": "Replaces tool results evicted by age or after changes with short placeholders in the LLM request; the saved transcript stays intact. Read and grep results can be pinned with keep_result or keep:true; recent results also stay. Listings from glob, print_tree, websearch and webfetch keep the latest three steps that contain a listing, plus up to three while the next batch fills. A step is one assistant message and all its tool results. Detected filesystem changes can mark earlier reads, greps and file listings stale.",
           "additionalProperties": false,
           "properties": {
             "enable": {
@@ -1347,7 +1348,7 @@
                 "integer",
                 "null"
               ],
-              "description": "Evict only once the estimated context reaches this percent of the model's context window. Below it the replayed history is sent untouched, so the provider's prompt cache keeps it; a placeholder appearing mid-history invalidates every cached token behind it. 0 evicts from the first result. Read and grep results of a model without max_context_tokens are evicted from the first result; listing results measure against the window its provider reports, or the default 128000.",
+              "description": "Delay age-based eviction of read and grep until context reaches this percentage of the max_context_tokens captured on the sending transport. With no configured limit or a transport that can fall back to another model, age-based eviction does not wait. A matching built-in filesystem change can make eligible results stale below the threshold if both the result and the change have recorded paths. For listings, the threshold applies to both age and staleness and uses the ordinary context window, with a fallback of 128000. 0 removes the threshold.",
               "default": 50,
               "minimum": 0,
               "maximum": 100
@@ -1581,13 +1582,13 @@
         },
         "allow_insecure": {
           "type": "boolean",
-          "description": "Say that a server without authentication is open on purpose: silences the two startup warnings about it - a non-loopback bind, and CORS that admits pages nobody listed (allow_loopback or \"*\") - and the --dry-run findings that mirror them, and turns off the refusal of a foreign Host on loopback and of a cross-origin write.",
+          "description": "Say that a server without authentication is open on purpose: silences the two startup warnings about it - a non-loopback bind, and CORS that admits pages nobody listed (a CIDR entry in allowed_origins, allow_loopback or \"*\") - and the --dry-run findings that mirror them, and turns off the refusal of a foreign Host on loopback and of a cross-origin write.",
           "default": false
         },
         "cors": {
           "type": "object",
           "title": "CORS",
-          "description": "Cross-origin access so a browser UI on another origin can call this API (e.g. the bundled UI pointed at a remote server). Bearer auth still applies: CORS decides whether a browser shows a page the answer, never whether the server gives one.",
+          "description": "Cross-origin access so a browser UI on another origin can call this API (e.g. the bundled UI pointed at a remote server). Bearer auth still applies: CORS decides whether a browser exposes the response to a page; it does not replace server-side authentication.",
           "additionalProperties": false,
           "properties": {
             "enable": {
@@ -1602,7 +1603,7 @@
             },
             "allowed_origins": {
               "type": "array",
-              "description": "Exact origins permitted to call the API, e.g. \"http://localhost:5173\". A single \"*\" allows any origin.",
+              "description": "Exact origins or IP CIDR ranges permitted to call the API, e.g. \"http://localhost:5173\" or \"192.168.1.0/24\". CIDR entries match HTTP(S) origins whose host is an IP literal, on any port; host names are never resolved. A single \"*\" allows any origin.",
               "items": {
                 "type": "string"
               },
@@ -1712,7 +1713,7 @@
             },
             "allowed_origins": {
               "type": "array",
-              "description": "Exact origins permitted to call the API, e.g. \"http://localhost:5173\". A single \"*\" allows any origin.",
+              "description": "Exact origins or IP CIDR ranges permitted to call the API, e.g. \"http://localhost:5173\" or \"192.168.1.0/24\". CIDR entries match HTTP(S) origins whose host is an IP literal, on any port; host names are never resolved. A single \"*\" allows any origin.",
               "items": {
                 "type": "string"
               },

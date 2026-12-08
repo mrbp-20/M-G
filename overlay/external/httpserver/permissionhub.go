@@ -10,6 +10,10 @@ import (
 	"github.com/EvilFreelancer/coddy-agent/internal/session"
 )
 
+func init() {
+	session.RegisterInteractivePermissionAnswerer(CompletePermissionAnswer)
+}
+
 type permissionWaitKey struct {
 	sessionID  string
 	toolCallID string

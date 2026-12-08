@@ -424,7 +424,7 @@ func (c *Client) uploadMedia(ctx context.Context, kind, name, mime string, size 
 
 	head, tail, contentType, err := uploadEnvelope(name, mime)
 	if err != nil {
-		return "", fmt.Errorf("max: upload %s: %w", name, err)
+		return "", fmt.Errorf("max: upload %s: %w", name, hideAddress(err))
 	}
 	// The limit keeps the declared length and the sent bytes equal: a file that
 	// grew or shrank since its size was taken fails here instead of hanging.
@@ -434,13 +434,13 @@ func (c *Client) uploadMedia(ctx context.Context, kind, name, mime string, size 
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, body)
 	if err != nil {
-		return "", fmt.Errorf("max: upload %s: %w", name, err)
+		return "", fmt.Errorf("max: upload %s: %w", name, hideAddress(err))
 	}
 	req.Header.Set("Content-Type", contentType)
 	req.ContentLength = int64(len(head)) + size + int64(len(tail))
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("max: upload %s: %w", name, err)
+		return "", fmt.Errorf("max: upload %s: %w", name, hideAddress(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -453,7 +453,7 @@ func (c *Client) uploadMedia(ctx context.Context, kind, name, mime string, size 
 		} `json:"photos"`
 	}
 	if err = json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&stored); err != nil {
-		return "", fmt.Errorf("max: upload %s: %w", name, err)
+		return "", fmt.Errorf("max: upload %s: %w", name, hideAddress(err))
 	}
 	// A file reports its token at the top; a picture reports it under a photo
 	// id, which is a key and not a position: any token in that answer will do.
@@ -703,7 +703,7 @@ func (c *Client) once(ctx context.Context, method, path string, q url.Values, bo
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, r)
 	if err != nil {
-		return fmt.Errorf("max: %s %s: %w", method, path, err)
+		return fmt.Errorf("max: %s %s: %w", method, safePath(path), hideAddress(err))
 	}
 	req.Header.Set("Authorization", c.token)
 	if body != nil {
@@ -711,7 +711,7 @@ func (c *Client) once(ctx context.Context, method, path string, q url.Values, bo
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("max: %s %s: %w", method, path, err)
+		return fmt.Errorf("max: %s %s: %w", method, safePath(path), hideAddress(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {

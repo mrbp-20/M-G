@@ -10,8 +10,8 @@ Keep it current: a file added to the overlay, or a reason that changed, belongs 
 
 Two rules make updates cheap, and both are older than this document:
 
-1. **MAX-specific code lives in new files.** A new file cannot conflict — nobody upstream changes a file that does not exist there. Today 172 of our 230 files are new, and they are the whole adapter: `external/gateway/max/*` (including `groups.go` and `groups_stub.go`, the two bodies of the optional group support), `external/gateway/serve_max.go`, `external/gateway/serve_max_stub.go`, `external/httpserver/chat_mirror.go`, `internal/session/session_origin.go` (which reads where a session started without loading it) and its test, `features/gateway_max.feature`, `scripts/maxgw-update.sh`, `scripts/maxgw-update-all.sh` with its Windows twins `scripts/maxgw-update-all.ps1` and `.cmd` (the whole cycle: look for a new Coddy and a new layer, download, build, restart), the two CI workflows (`.github/workflows/tests-max.yaml` and `security-max.yaml`), and the documentation set: `ARCHITECTURE.md`, `ARCHITECTURE.ru.md`, `README.ru.md`, `docs/surfaces/max.md` with its Russian twin, the two handover briefs, `docs/MAX-OVERLAY.md` and `docs/max-dossier/*`.
-The count is taken against the release we are pinned to (`1.4.63`), not against the tip of `upstream/main`: since 05.12.2026 the tip carries three unreleased commits of Pavel's, and measuring against it counted his work as our deletions — 2 910 of them, which is not a fact about this layer.
+1. **MAX-specific code lives in new files.** A new file cannot conflict — nobody upstream changes a file that does not exist there. Today 174 of our 232 files are new, and they are the whole adapter: `external/gateway/max/*` (including `groups.go` and `groups_stub.go`, the two bodies of the optional group support), `external/gateway/serve_max.go`, `external/gateway/serve_max_stub.go`, `external/httpserver/chat_mirror.go`, `internal/session/session_origin.go` (which reads where a session started without loading it) and its test, `features/gateway_max.feature`, `scripts/maxgw-update.sh`, `scripts/maxgw-update-all.sh` with its Windows twins `scripts/maxgw-update-all.ps1` and `.cmd` (the whole cycle: look for a new Coddy and a new layer, download, build, restart), the two CI workflows (`.github/workflows/tests-max.yaml` and `security-max.yaml`), and the documentation set: `ARCHITECTURE.md`, `ARCHITECTURE.ru.md`, `README.ru.md`, `docs/surfaces/max.md` with its Russian twin, the two handover briefs, `docs/MAX-OVERLAY.md` and `docs/max-dossier/*`.
+The count is taken against the release we are pinned to (`1.4.73`), not against the tip of `upstream/main`. On 08.12.2026 the two are the same commit, so the count means the same thing either way; measuring against the tip only stops being honest while it carries commits Pavel has not released yet, which is how three unreleased ones once counted his work as our deletions (2 910 of them, none of them ours).
 
 2. **A change to somebody else's file is a hook, not a rewrite.** Two lines of registration beat a restructured function: upstream keeps moving those functions, and every line we add there is a line we pay for at the next rebase.
 
@@ -245,6 +245,32 @@ Seven documentation rows are additive: the page `surfaces/max.md`, its navigatio
 |---|---:|---|
 | `internal/skills/bundled/configure-coddy/SKILL.md` | +1 −1 | MAX named among the gateways — *Pavel too* |
 | `Makefile` | +3 −1 | `gateway.max` in `TEST_TAG_SETS` and in the tag comment — *Pavel too* |
+
+## The 1.4.73 rebase: ten releases, three conflicts
+
+`1.4.64` — `1.4.73` landed between 06.12 and 08.12.2026, ten releases in two days: the Extensions API v2 with
+wazero backends (#802), a session goal tool (#819), editing workspace text files in the web UI (#813),
+recovering the web UI when a remote is offline (#820), preserving the YAML layout on a Settings save (#821),
+tilde expansion in filesystem paths (#815), prompt-cache prefixes kept across Codex turns (#807), heading
+navigation and presentation work (#804, #814) and Cursor through ACP (#797). 451 files, +29 600/−1 717
+outside `ui`; in the directories this layer touches — `internal/config`, `internal/agent`,
+`internal/session`, `external/httpserver`, `internal/serve` — 125 files, +10 827/−477.
+
+A trial merge before the rebase predicted exactly three conflicts, and the rebase produced exactly those:
+
+| File | Conflict | Resolution |
+|---|---|---|
+| `README.md` | both sides wrote it | ours, as always: the layer's map is this repository's README by intent |
+| `cmd/coddy/serve.go` | each side added a subsystem entry in the same place | both kept: his `KindGatewayExtensions` (a channel an extension supplies) and our `KindGatewayMax`; his move of `installStartupExtensions` above `Resolve` accepted |
+| `internal/serve/subsystem.go` | the `Kind` constants | both kept |
+
+Everything else auto-merged, our hooks included: `Gateways` still travels through `jsondto.go` upstream (13
+mentions), `ui_schema.go` grew a `cursor` provider and new eviction settings and kept our properties, and the
+hub files (`bridge.go`, `questionhub.go`, `permissionhub.go`, `server.go`) merged without a word. Two things
+came out of the rebase worth saying out loud: the conflict resolution itself left a doubled brace and a
+literal newline inside a print string in `cmd/coddy/serve.go` — both mine, both caught by `gofmt` and the
+build before anything was installed, and fixed in the follow-up commit `977a0d4d1`; and the replay carries
+that fix forward, so an intermediate commit of the rebased history does not compile even though the tip does.
 
 ## The 1.4.63 rebase: eight files, one conflict
 

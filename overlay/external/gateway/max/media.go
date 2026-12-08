@@ -147,5 +147,36 @@ func withoutAddress(err error) string {
 	if errors.As(err, &ue) {
 		return ue.Op + ": " + ue.Err.Error()
 	}
+
 	return err.Error()
+}
+
+// addressless is an error that says what went wrong without saying where. An
+// upload's address is its own authorization and a video's path carries the media
+// token, so neither may reach the journal; the original stays wrapped, because
+// the retry rules ask whether a failure was transient (cross-review 06.12.2026).
+type addressless struct{ err error }
+
+func (a addressless) Error() string { return withoutAddress(a.err) }
+
+func (a addressless) Unwrap() error { return a.err }
+
+// hideAddress wraps err so its message carries no URL. Nothing to hide, nothing
+// wrapped.
+func hideAddress(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return addressless{err: err}
+}
+
+// safePath is a request path fit for a journal line: the video call names the
+// media in its path, and a media token is as good as the file itself.
+func safePath(path string) string {
+	if strings.HasPrefix(path, "/videos/") {
+		return "/videos/<token>"
+	}
+
+	return path
 }

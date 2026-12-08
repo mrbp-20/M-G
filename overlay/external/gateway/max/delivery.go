@@ -126,6 +126,7 @@ func (b *Bot) flushOutbox(ctx context.Context) {
 // SetOutboxPath keeps undelivered answers in path, so that a network blip costs
 // a delay instead of the answer. An empty path keeps them in memory only.
 func (b *Bot) SetOutboxPath(path string) *Bot {
-	b.outbox = newOutbox(path)
+	b.outbox = newOutboxWith(path, b.log)
+
 	return b
 }

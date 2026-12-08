@@ -4,7 +4,7 @@
 
 Порядок чтения для новичка: `bot.go` (адаптер и его настройки), `dispatch.go` (что происходит с входящим сообщением), `sender.go` (что видит чат), затем `documents.go` и `pictures.go` (файлы и картинки), `incoming.go` (файлы от человека), `client.go` (API) и `model.go` (типы обмена).
 
-Файлов: 29, типов: 53, функций: 365; с описанием в коде: 389 из 418.
+Файлов: 29, типов: 54, функций: 376; с описанием в коде: 397 из 430.
 
 ## Содержание
 
@@ -17,26 +17,26 @@
 - [external/gateway/max/dedupe.go](#externalgatewaymaxdedupego) — типов: 1, функций: 3
 - [external/gateway/max/delivery.go](#externalgatewaymaxdeliverygo) — типов: 0, функций: 4
 - [external/gateway/max/dispatch.go](#externalgatewaymaxdispatchgo) — типов: 2, функций: 21
-- [external/gateway/max/documents.go](#externalgatewaymaxdocumentsgo) — типов: 1, функций: 14
+- [external/gateway/max/documents.go](#externalgatewaymaxdocumentsgo) — типов: 1, функций: 15
 - [external/gateway/max/groups.go](#externalgatewaymaxgroupsgo) — типов: 1, функций: 17
 - [external/gateway/max/groups_stub.go](#externalgatewaymaxgroups_stubgo) — типов: 1, функций: 8
 - [external/gateway/max/history.go](#externalgatewaymaxhistorygo) — типов: 1, функций: 14
 - [external/gateway/max/identity.go](#externalgatewaymaxidentitygo) — типов: 0, функций: 1
 - [external/gateway/max/incoming.go](#externalgatewaymaxincominggo) — типов: 1, функций: 19
 - [external/gateway/max/lateanswer.go](#externalgatewaymaxlateanswergo) — типов: 0, функций: 1
-- [external/gateway/max/media.go](#externalgatewaymaxmediago) — типов: 1, функций: 6
+- [external/gateway/max/media.go](#externalgatewaymaxmediago) — типов: 2, функций: 10
 - [external/gateway/max/mirror.go](#externalgatewaymaxmirrorgo) — типов: 1, функций: 16
 - [external/gateway/max/model.go](#externalgatewaymaxmodelgo) — типов: 14, функций: 15
 - [external/gateway/max/nopreview.go](#externalgatewaymaxnopreviewgo) — типов: 0, функций: 2
-- [external/gateway/max/outbox.go](#externalgatewaymaxoutboxgo) — типов: 2, функций: 6
+- [external/gateway/max/outbox.go](#externalgatewaymaxoutboxgo) — типов: 2, функций: 9
 - [external/gateway/max/pictures.go](#externalgatewaymaxpicturesgo) — типов: 1, функций: 2
 - [external/gateway/max/poll.go](#externalgatewaymaxpollgo) — типов: 1, функций: 3
 - [external/gateway/max/reask.go](#externalgatewaymaxreaskgo) — типов: 0, функций: 5
 - [external/gateway/max/replyquote.go](#externalgatewaymaxreplyquotego) — типов: 0, функций: 4
 - [external/gateway/max/resume.go](#externalgatewaymaxresumego) — типов: 4, функций: 25
-- [external/gateway/max/sender.go](#externalgatewaymaxsendergo) — типов: 4, функций: 48
+- [external/gateway/max/sender.go](#externalgatewaymaxsendergo) — типов: 4, функций: 49
 - [external/gateway/max/stop.go](#externalgatewaymaxstopgo) — типов: 0, функций: 10
-- [external/gateway/max/tooldetails.go](#externalgatewaymaxtooldetailsgo) — типов: 3, функций: 23
+- [external/gateway/max/tooldetails.go](#externalgatewaymaxtooldetailsgo) — типов: 3, функций: 25
 
 ## external/gateway/max/bot.go
 
@@ -265,13 +265,14 @@
 - `func (s *Sender) sendFiles(sessionID string, files []session.ToolFile)` — sendFiles posts the documents a finished call of the chat's own session left for it, one message each, captioned with the name and what the client wrote. Only artefacts of this chat's session are sent: a subagent's call belongs to another session and is not the chat's to see, and an id the session does not hold resolves to nothing. A document the messenger refuses is left out and the answer still comes.
 - `func (s *Sender) postDocument(sessionDir string, file session.ToolFile)` — postDocument resolves one artefact and sends it, logging what it cost. Every failure is one document's own: the turn goes on.
 - `func (s *Sender) sendFileMessage(ctx context.Context, out Outgoing, pauses []time.Duration) (string, int, error)` — sendFileMessage posts a message carrying a document and retries only the message: attachment.not.ready says the upload is still being processed and answers a later attempt, while a repeated upload would leave a second copy.
-- `func documentCaption(name, written string) string` — documentCaption is the name first and what the client wrote after it, cut at the message budget with an ellipsis so the API never refuses the length.
+- `func documentCaption(name, written string) string` — documentCaption is the name first and what the client wrote after it, cut at the message budget with an ellipsis so the API never refuses the length. The budget is counted the way the answer splitting counts it (splitText): in the units MAX itself uses, on the text as it leaves the machine. A rune count let 4000 emoji arrive as 8000 units, the platform then refused the message carrying the file, and the refusal was silent (cross-review 06.12.2026).
 - `func documentName(file session.ToolFile, artifact session.Artifact, path string) string` — documentName is what the chat calls the file: the name the client gave, the name the store recorded, or the last resort of the snapshot's own name.
 - `func verifySnapshot(handle *os.File, want string) error` — verifySnapshot reads the copy once and puts it back at its start: the digest the manifest recorded is what the session captured, and a copy that differs is refused rather than sent. The gap between this read and the upload is safe because the store writes its copies read-only (0444, a tamper has to chmod first) and nothing in this process writes them.
 - `func (s *Sender) confinedRefusal(artifact session.Artifact) string` — confinedRefusal is why a confined turn may not send this artefact, or "": the source it was captured from has to sit inside the session's working directory and outside the agent's home, the same rule a read obeys.
 - `func fileRefusal(name, kind string, size int64) string` — fileRefusal is why a file is not sent, or "" when it is: the size the platform keeps to for that kind, and the kinds this gateway sends at all. Both checks run before the upload, because an upload that is then refused leaves a copy in the messenger's storage that nothing can delete. fileRefusal says why a file cannot go out; an empty answer means it may.
 - `func kindWord(kind string) string` — kindWord names an attachment kind in Russian, for a sentence to the person.
-- `func (s *Sender) refuseFile(name, kind, reason string)` — refuseFile says in the chat why a file did not arrive, naming what it was. The turn goes on: one file's refusal is not the answer's failure.
+- `func (s *Sender) tellFileLost(name string)` — refuseFile says in the chat why a file did not arrive, naming what it was. The turn goes on: one file's refusal is not the answer's failure. tellFileLost says in the chat that a document did not go. A file the person waited for and did not get is a refusal, and a refusal nobody hears is what the gateway promises never to do. One line per file, and it is sent to a card-less group too: a card hides the command, not the loss (cross-review 06.12.2026).
+- `func (s *Sender) refuseFile(name, kind, reason string)` — _no description in the code_
 - `func cleanDocumentName(name, fallback string) string` — cleanDocumentName is a name a chat can show: the base of whatever came in, with control characters dropped and the length bounded.
 - `func clipRunes(s string, n int) string` — clipRunes keeps at most n runes of s, marking the cut.
 
@@ -386,6 +387,7 @@
 ### Типы
 
 - `type receivedImage struct` — receivedImage is one picture of an incoming message: the part the model reads and the bytes themselves, which are saved to the conversation's media folder without a second download.
+- `type addressless struct{ err error }` — addressless is an error that says what went wrong without saying where. An upload's address is its own authorization and a video's path carries the media token, so neither may reach the journal; the original stays wrapped, because the retry rules ask whether a failure was transient (cross-review 06.12.2026).
 
 ### Функции
 
@@ -395,6 +397,10 @@
 - `func (b *Bot) downloadImage(ctx context.Context, imageURL string) ([]byte, error)` — downloadImage fetches one image URL and returns its bytes. The download is bounded by size and timeout, and no authentication header is sent: MAX image URLs carry their own token in the query string.
 - `func fileType(declared string, data []byte) string` — fileType is the media type a downloaded file goes to the session with: a picture whatever the server declared, since a picture sent as a file is still one for the model; else the declared type, when it is one; else what the bytes look like.
 - `func withoutAddress(err error) string` — withoutAddress is the text of a request's error without the URL it went to, which may carry a token.
+- `func (a addressless) Error() string { return withoutAddress(a.err) }` — _no description in the code_
+- `func (a addressless) Unwrap() error { return a.err }` — _no description in the code_
+- `func hideAddress(err error) error` — hideAddress wraps err so its message carries no URL. Nothing to hide, nothing wrapped.
+- `func safePath(path string) string` — safePath is a request path fit for a journal line: the video call names the media in its path, and a media token is as good as the file itself.
 
 ## external/gateway/max/mirror.go
 
@@ -474,7 +480,10 @@
 
 ### Функции
 
-- `func newOutbox(path string) *outbox` — newOutbox loads the parked answers of an earlier run. An empty path keeps the outbox in memory only, which is how a test runs it.
+- `func (o *outbox) withLog(log *slog.Logger) *outbox` — withLog gives the outbox somewhere to say when it cannot keep what it was given. Without it a full disk or a corrupt file loses answers in silence, which is the one thing this file exists to prevent (cross-review 06.12.2026).
+- `func (o *outbox) warn(msg string, args ...any)` — warn writes to the bot's journal when there is one: a test builds an outbox of its own and has nobody to tell.
+- `func newOutbox(path string) *outbox { return newOutboxWith(path, nil) }` — newOutbox loads the parked answers of an earlier run. An empty path keeps the outbox in memory only, which is how a test runs it.
+- `func newOutboxWith(path string, log *slog.Logger) *outbox` — newOutboxWith is newOutbox with somewhere to say what it could not read: the journal is set before the file is opened, because a corrupt file is worth a line exactly once, at the moment it is dropped (cross-review 06.12.2026).
 - `func (o *outbox) add(target Target, text string)` — add parks one answer and writes the file.
 - `func (o *outbox) take() []outboxEntry` — take hands back what is waiting, oldest first.
 - `func (o *outbox) drop(n int)` — drop forgets the first n entries, which are the ones just delivered.
@@ -616,6 +625,7 @@
 - `func previewText(text string, limit int) string` — previewText is the tail of the answer, as the live message shows it.
 - `func splitText(text string, limit int) []string` — splitText cuts text into the pieces one message each: no piece is longer than limit in the units MAX itself counts (UTF-16 code units, see textUnits). A rune count would not do - 4000 emoji are 8000 units, and the platform refuses the whole message with "Field 'text' size (8000) must be at most 4000". The count is taken on what actually leaves the machine, not on the text as written. Client.Send passes the text through quietLinks, which puts a zero-width space after every dot of a host-like word so MAX stops drawing preview cards and blue links; each of those is one more unit for the platform. Measuring the raw text therefore let a piece of 3 967 units arrive as 4 009 and be refused - the answer of 22.11.2026 that sat in the outbox and could never go out, because the dot count of a technical answer is not a rounding error. Pieces prefer a paragraph break, then a line break, then a space, and never cut a rune in two. They hold the whole text between them: an answer that does not fit in one message continues in the next instead of being truncated.
 - `func sentUnits(text string) int` — sentUnits is how many units MAX counts for text it is given: the UTF-16 length of the text after quietLinks has done its work, which is exactly what Client.Send puts in the body.
+- `func clipSent(text string, budget int) string` — clipSent cuts text down to budget units of the form that is actually sent, ending with an ellipsis when anything had to go. It is what a caption or a card body asks for: a rune count there let the platform refuse the message (cross-review 06.12.2026).
 - `func unitsFitForSend(r []rune, budget int) int` — unitsFitForSend is the length of the longest prefix of r whose sent form the platform counts as no more than budget units. The first guess is the raw fit; every defused dot then costs one more unit, so the cut moves back by the overrun and the guess is repeated until it holds. At least one rune is always taken, so a caller walking the text cannot stand still.
 - `func unitsFit(r []rune, budget int) int` — unitsFit is the length of the longest prefix of r that the platform counts as no more than budget units. At least one rune is always taken, so a caller walking the text cannot stand still.
 - `func lastBreak(r []rune) int` — lastBreak is where a piece ends: the last paragraph break, line break or space in the run up to the limit - never before its middle, so a piece is not cut shorter than it has to be - or the limit itself when the text has no break in it.
@@ -651,7 +661,9 @@
 - `func (s *detailStore) setFold(token, note string) (toolDetail, bool)` — setFold keeps how many times the call came in this turn and answers with the entry as it now reads. The count belongs to the entry: the message is rebuilt from it on every press, so a count written only into the message was gone after the first «Подробности».
 - `func (s *detailStore) setCommand(token, command string) bool` — setCommand puts what a call was made with into the stored entry, and reports whether the entry took it: the call reports its arguments once, and a second report must not rename a message that already stands in the chat.
 - `func (s *detailStore) setTitle(token, title string) bool` — setTitle names a call again, and reports whether the entry changed: the platform reports one call twice - as it starts and with what it was made with - and the later report must rename the card standing in the chat instead of adding a second one above it (02.12.2026: every command arrived as «⚙️ browser» with the command below it).
-- `func detailPages(body string) []string` — detailPages cuts a call's output into pages that each fit one message, preferring to end a page on a line break so a line is not split in two.
+- `func detailsHead(d toolDetail) string` — detailPages cuts a call's output into pages that each fit one message, preferring to end a page on a line break so a line is not split in two. detailsHead is what stands above the output of an opened call: the call's one line, the repeat count when there is one, and the command in full when the one-line title had to shorten it. The head is measured before the output is cut, so the two together fit one message (cross-review 06.12.2026).
+- `func detailPages(d toolDetail) []string` — _no description in the code_
+- `func sentCut(r []rune, limit int) int` — sentCut is how many runes of r fit in limit units of the form that is sent, preferring to stop after a line break in the second half so a page reads as whole lines. It cuts, it does not trim.
 - `func detailsCallback(token string, page int) string` — detailsCallback builds the payload of one details button: page 0 opens the call, a positive page turns to that page, pageCollapsed folds it again.
 - `func icon(d toolDetail) string` — detailsView renders what a details press shows: the command, one page of its output, where in the output the page is, and the buttons that turn the pages. The collapsed form is the one-line message the call started as. icon is what leads an entry's view: the gear of a tool call unless the entry named its own.
 - `func buttonText(d toolDetail) string` — buttonText is what a folded entry offers: the details button unless the entry named its own.

@@ -4,6 +4,7 @@ package max
 
 import (
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -41,25 +42,59 @@ type outboxEntry struct {
 type outbox struct {
 	mu      sync.Mutex
 	path    string
+	log     *slog.Logger
 	entries []outboxEntry
+}
+
+// withLog gives the outbox somewhere to say when it cannot keep what it was
+// given. Without it a full disk or a corrupt file loses answers in silence,
+// which is the one thing this file exists to prevent (cross-review 06.12.2026).
+func (o *outbox) withLog(log *slog.Logger) *outbox {
+	if o != nil {
+		o.log = log
+	}
+
+	return o
+}
+
+// warn writes to the bot's journal when there is one: a test builds an outbox
+// of its own and has nobody to tell.
+func (o *outbox) warn(msg string, args ...any) {
+	if o != nil && o.log != nil {
+		o.log.Warn(msg, args...)
+	}
 }
 
 // newOutbox loads the parked answers of an earlier run. An empty path keeps the
 // outbox in memory only, which is how a test runs it.
-func newOutbox(path string) *outbox {
-	o := &outbox{path: path}
+func newOutbox(path string) *outbox { return newOutboxWith(path, nil) }
+
+// newOutboxWith is newOutbox with somewhere to say what it could not read: the
+// journal is set before the file is opened, because a corrupt file is worth a
+// line exactly once, at the moment it is dropped (cross-review 06.12.2026).
+func newOutboxWith(path string, log *slog.Logger) *outbox {
+	o := &outbox{path: path, log: log}
 	if path == "" {
 		return o
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
+		if !os.IsNotExist(err) {
+			// Missing is normal; unreadable is not, and an unreadable file means
+			// the answers it held will never be sent (cross-review 06.12.2026).
+			o.warn("max: the outbox file cannot be read, starting empty", "path", path, "err", err)
+		}
+
 		return o
 	}
 	var entries []outboxEntry
 	if err := json.Unmarshal(raw, &entries); err != nil {
 		// A corrupt file is dropped rather than kept: it holds answers nobody
 		// can reconstruct anyway, and refusing to start over it would take the
-		// whole gateway down for a detail.
+		// whole gateway down for a detail. It is said out loud, though: the
+		// journal is the only place that can say answers were lost.
+		o.warn("max: the outbox file is corrupt, starting empty", "path", path, "bytes", len(raw), "err", err)
+
 		return o
 	}
 	now := time.Now()
@@ -139,14 +174,22 @@ func (o *outbox) saveLocked() {
 	}
 	raw, err := json.Marshal(o.entries)
 	if err != nil {
+		o.warn("max: the outbox cannot be written down", "path", o.path, "entries", len(o.entries), "err", err)
+
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(o.path), 0o755); err != nil {
+		o.warn("max: the outbox directory cannot be made", "path", o.path, "err", err)
+
 		return
 	}
 	tmp := o.path + ".tmp"
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		o.warn("max: the outbox file cannot be written", "path", o.path, "entries", len(o.entries), "err", err)
+
 		return
 	}
-	_ = os.Rename(tmp, o.path)
+	if err := os.Rename(tmp, o.path); err != nil {
+		o.warn("max: the outbox file cannot be put in place", "path", o.path, "entries", len(o.entries), "err", err)
+	}
 }

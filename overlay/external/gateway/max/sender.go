@@ -1221,6 +1221,23 @@ func sentUnits(text string) int {
 	return textUnits(quietLinks(text))
 }
 
+// clipSent cuts text down to budget units of the form that is actually sent,
+// ending with an ellipsis when anything had to go. It is what a caption or a
+// card body asks for: a rune count there let the platform refuse the message
+// (cross-review 06.12.2026).
+func clipSent(text string, budget int) string {
+	if budget <= 1 {
+		return "…"
+	}
+	if sentUnits(text) <= budget {
+		return text
+	}
+	r := []rune(text)
+	cut := unitsFitForSend(r, budget-1)
+
+	return strings.TrimRight(string(r[:cut]), " \t\n") + "…"
+}
+
 // unitsFitForSend is the length of the longest prefix of r whose sent form the
 // platform counts as no more than budget units. The first guess is the raw fit;
 // every defused dot then costs one more unit, so the cut moves back by the

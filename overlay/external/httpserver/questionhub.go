@@ -10,6 +10,10 @@ import (
 	"github.com/EvilFreelancer/coddy-agent/internal/session"
 )
 
+func init() {
+	session.RegisterInteractiveQuestionAnswerer(CompleteQuestionAnswer)
+}
+
 type questionReply struct {
 	result *acp.QuestionResult
 	err    error

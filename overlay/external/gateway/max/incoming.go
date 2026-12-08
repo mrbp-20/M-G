@@ -154,7 +154,12 @@ func (b *Bot) receiveFile(ctx context.Context, cwd string, f InboundFile, index 
 		return savedFile{}, errors.New("платформа не дала ссылку на файл")
 	}
 
-	tmp := filepath.Join(dir, ".incoming-"+strconv.Itoa(index)+".part")
+	// The name must be unique per download, not per attachment index: two chats
+	// may share one directory (a shared workspace is allowed), both open index 0,
+	// and O_EXCL then refuses the second file while the first is still coming
+	// (cross-review 06.12.2026).
+	tmp := filepath.Join(dir, ".incoming-"+strconv.Itoa(index)+"-"+
+		strconv.FormatInt(time.Now().UnixNano(), 36)+".part")
 	size, err := b.downloadIncoming(ctx, source, tmp, inboxLimit(f.Kind))
 	if err != nil {
 		_ = os.Remove(tmp)

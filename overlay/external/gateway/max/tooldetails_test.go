@@ -57,7 +57,7 @@ func TestDetailPages_EachFitsOneMessage(t *testing.T) {
 		sb.WriteString("\n")
 	}
 	body := sb.String()
-	pages := detailPages(body)
+	pages := detailPages(toolDetail{Body: body})
 	if len(pages) < 2 {
 		t.Fatalf("%d pages for %d runes, want the output cut", len(pages), len(body))
 	}

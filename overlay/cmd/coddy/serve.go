@@ -230,6 +230,9 @@ func runServeContext(ctx context.Context, args []string, ready func()) error {
 
 	rt := &serve.Runtime{}
 	wiring := newMetricsWiring(rt)
+	// Package installation and approval precede Resolve, so an extension channel
+	// named by --add-extension is part of the very first supervisor set.
+	installStartupExtensions(extensions.NewStore(cfg.Paths.Home), *addExt, os.Stderr)
 	all := subsystems(rt, subsystemDeps{
 		httpListenAddr:  httpListenAddr,
 		swarmListenAddr: swarmListenAddr,
@@ -285,12 +288,6 @@ func runServeContext(ctx context.Context, args []string, ready func()) error {
 		}
 		return nil
 	}
-
-	// The named packages are installed and enabled before anything serves.
-	// The named file is the operator's approval of that exact package, so
-	// this is the one install path that prompts for nothing; every problem is
-	// a warning and the server runs over what did work.
-	installStartupExtensions(extensions.NewStore(cfg.Paths.Home), *addExt, os.Stderr)
 
 	// The per-home owner is claimed before a session manager exists. A second
 	// serve therefore fails here instead of opening another manager, scheduler
@@ -680,6 +677,19 @@ func subsystems(rt *serve.Runtime, deps subsystemDeps) []serve.Subsystem {
 			},
 		},
 		{
+			Kind:          serve.KindGatewayExtensions,
+			ConfigKey:     "extensions.contributes.channels",
+			Available:     true,
+			NeedsSessions: true,
+			Enabled:       func(c *config.Config) bool { return extensions.ChannelsEnabled(c.Paths.Home) },
+			Fingerprint:   func(c *config.Config) string { return extensions.ChannelsFingerprint(c.Paths.Home) },
+			Address:       func(c *config.Config) string { return extensions.ChannelsAddress(c.Paths.Home) },
+			ManualReady:   true,
+			Run: func(ctx context.Context, cfg *config.Config) error {
+				return serve.ServeExtensionChannels(ctx, rt, cfg.Paths.Home)
+			},
+		},
+		{
 			// The MAX bot is a surface of its own too: a token rotated for it
 			// rebuilds this bot alone and the other two keep running.
 			Kind:          serve.KindGatewayMax,
@@ -928,6 +938,8 @@ func printServeBanner(w io.Writer, cfg *config.Config, enabled []serve.Subsystem
 			_, _ = fmt.Fprintf(w, "  gateway     telegram\n")
 		case serve.KindGatewayPachca:
 			_, _ = fmt.Fprintf(w, "  gateway     pachca\n")
+		case serve.KindGatewayExtensions:
+			_, _ = fmt.Fprintf(w, "  gateway     extensions (%s)\n", extensions.ChannelsAddress(cfg.Paths.Home))
 		case serve.KindGatewayMax:
 			_, _ = fmt.Fprintf(w, "  gateway     max\n")
 		case serve.KindScheduler:

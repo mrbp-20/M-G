@@ -29,14 +29,15 @@ type Kind string
 
 // The surfaces `coddy serve` knows how to run.
 const (
-	KindHTTP          Kind = "httpserver"
-	KindGateway       Kind = "gateway" // the Telegram bot
-	KindGatewayPachca Kind = "gateway.pachca"
-	KindGatewayMax    Kind = "gateway.max"
-	KindSwarm         Kind = "swarm"
-	KindScheduler     Kind = "scheduler"
-	KindMetrics       Kind = "metrics"
-	KindBrowser       Kind = "browser"
+	KindHTTP              Kind = "httpserver"
+	KindGateway           Kind = "gateway" // the Telegram bot
+	KindGatewayPachca     Kind = "gateway.pachca"
+	KindGatewayMax        Kind = "gateway.max"        // the MAX bot, this layer
+	KindGatewayExtensions Kind = "gateway.extensions" // a channel an extension supplies
+	KindSwarm             Kind = "swarm"
+	KindScheduler         Kind = "scheduler"
+	KindMetrics           Kind = "metrics"
+	KindBrowser           Kind = "browser"
 	// KindPreviewPublish is the static origin of the published-preview
 	// channel: one fixed address over the artifact root, which a reverse
 	// proxy routes to after it has authenticated the visitor.

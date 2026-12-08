@@ -31,8 +31,13 @@ func (b *Bot) handleStop(ctx context.Context, in inbound, key string) {
 	dropped := b.dropQueued(key)
 	// The turn is marked as the person's own stop before it is cut, so the error
 	// the core may return for an interrupted generation never reaches the chat
-	// (dispatch.go).
-	b.markStopped(key)
+	// (dispatch.go). The mark is made only when there was something to stop: a
+	// /stop in an idle chat used to leave it behind, and the next real failure of
+	// the agent was then taken for the person's own stop and said nothing at all
+	// (cross-review 06.12.2026).
+	if dropped > 0 || b.turnOurs(key) {
+		b.markStopped(key)
+	}
 	running := b.cancelTurn(key)
 	// The way the web UI and the CLI stop a turn: the session writes the cancel
 	// request, marks the turn cancelled and cancels it, so the core ends it
