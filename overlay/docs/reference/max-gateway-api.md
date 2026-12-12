@@ -4,7 +4,7 @@ Generated from the code itself by `scripts/gen-max-api-reference.py`: every type
 
 Reading order for a newcomer: `bot.go` (the adapter and its settings), `dispatch.go` (what happens to an incoming message), `sender.go` (what the chat sees), then `documents.go` and `pictures.go` (files and pictures), `incoming.go` (files the person sends), `client.go` (the API), and `model.go` (the wire types).
 
-29 files, 54 types, 376 functions; 397 of 430 carry a description in the code.
+29 files, 54 types, 377 functions; 398 of 431 carry a description in the code.
 
 ## Contents
 
@@ -34,7 +34,7 @@ Reading order for a newcomer: `bot.go` (the adapter and its settings), `dispatch
 - [external/gateway/max/reask.go](#externalgatewaymaxreaskgo) — 0 types, 5 functions
 - [external/gateway/max/replyquote.go](#externalgatewaymaxreplyquotego) — 0 types, 4 functions
 - [external/gateway/max/resume.go](#externalgatewaymaxresumego) — 4 types, 25 functions
-- [external/gateway/max/sender.go](#externalgatewaymaxsendergo) — 4 types, 49 functions
+- [external/gateway/max/sender.go](#externalgatewaymaxsendergo) — 4 types, 50 functions
 - [external/gateway/max/stop.go](#externalgatewaymaxstopgo) — 0 types, 10 functions
 - [external/gateway/max/tooldetails.go](#externalgatewaymaxtooldetailsgo) — 3 types, 25 functions
 
@@ -588,6 +588,7 @@ Reading order for a newcomer: `bot.go` (the adapter and its settings), `dispatch
 - `func (s *Sender) SendSessionUpdate(sessionID string, update interface{}) error` — SendSessionUpdate handles the agent's streaming events.
 - `func outgoingAnswer(text string) string` — outgoingAnswer is answer text as a chat can show it: the placement markers of shared files exist for the web UI, which draws the artifact card where the marker stands, and no messenger renders them. The strip runs on the whole text at once, never on each accumulated chunk - a strip trims whitespace, and doing it per chunk would eat the spaces and newlines between chunks and glue words together. The stored message keeps its markers: only the way out is stripped.
 - `func (s *Sender) post(text string) bool` — post sends a message of its own: a note that does not belong to the answer. It travels the answer's road: cut at the platform's limit, retried while the platform is briefly quiet, parked when the refusal will stand. Until 22.11.2026 it did none of that - the mirrored answer of a turn started in the browser went out as one text of 11 562 units, MAX answered "Field 'text' size (11562) must be at most 4000", and two answers of that evening (17:46 and 17:48) left nothing in the chat but a warning in the log.
+- `func (s *Sender) closeSegment()` — closeSegment takes what the model said before a tool call and sends it as its own line, then starts the next one empty. Until 12.12.2026 the whole turn went out as one closing answer, and the steps the browser shows as separate notes ("проверю, есть ли dot", "нет прав sudo, попробую иначе") were glued to the answer the person was waiting for. The person asked for the browser's way. A group gets none of them (hideTools, config.ToolCardsHidden): a step names what the machine is doing and often the paths and commands it touches, which is exactly why the cards are kept out of a group. The text is remembered in that case, so a turn whose answer came before its last call still has something to say there (Flush).
 - `func toolCallFailed(status string) bool` — toolCallFailed reports whether a status says the call did not run to the end. Pending and in_progress are still on their way and completed is done; every other status - failed, cancelled, a refusal - is a call the turn went on without.
 - `func (s *Sender) tellFailure()` — tellFailure says the line once per turn: a turn that loses three calls is still one turn with one problem to report.
 - `func (s *Sender) Flush()` — Flush posts the answer of the turn as its closing messages, continued in further messages when it does not fit in one. Everything the turn did went out before this, so the answer is the last thing the chat receives.

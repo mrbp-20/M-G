@@ -11,12 +11,16 @@ import (
 	"github.com/EvilFreelancer/coddy-agent/internal/acp"
 )
 
-// TestSender_ATurnOfBlocksClosesWithOneAnswer: a turn says something, runs a
-// tool, then says more. The chat hears about the tool at once - it is what the
-// turn is doing - and the text reaches it at the end, as one answer with the
-// blocks kept apart. A block posted mid-turn would sit above the cards that
-// came after it and read as an answer that keeps being interrupted.
-func TestSender_ATurnOfBlocksClosesWithOneAnswer(t *testing.T) {
+// TestSender_AStepBeforeACallIsPostedAtOnce: a turn says something, runs a
+// tool, then says more. The chat hears about the tool at once, and the words
+// that led to that call go out as a line of their own, right before it - the
+// way the browser shows them.
+//
+// Until 12.12.2026 the whole turn waited and arrived as one closing answer, so
+// the steps and the answer could not be told apart: "в браузере они чётко
+// видны, а в Максе сливаются в родном ответе". The person chose the browser's
+// way, and this test holds it.
+func TestSender_AStepBeforeACallIsPostedAtOnce(t *testing.T) {
 	f := newSendServer(t)
 	b := testBot(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -29,28 +33,37 @@ func TestSender_ATurnOfBlocksClosesWithOneAnswer(t *testing.T) {
 	if err := s.SendSessionUpdate("sess", acp.ToolCallUpdate{Title: "grep"}); err != nil {
 		t.Fatalf("tool call: %v", err)
 	}
-	f.waitSends(t, 1, 5*time.Second)
+	// The step and the card of the call, both before the turn ends.
+	f.waitSends(t, 2, 5*time.Second)
 	if err := s.SendSessionUpdate("sess", chunk("второй блок")); err != nil {
 		t.Fatalf("second block: %v", err)
 	}
-	if got := len(f.sends()); got != 1 {
-		t.Fatalf("sends = %d before the turn ended, want only the tool card", got)
+	if got := len(f.sends()); got != 2 {
+		t.Fatalf("sends = %d before the turn ended, want the step and the card", got)
 	}
 	s.Flush()
-	f.waitSends(t, 2, 5*time.Second)
+	f.waitSends(t, 3, 5*time.Second)
 
 	sends := f.sends()
 	calls := 0
-	var answer string
+	var step, answer string
 	for _, call := range sends {
 		if strings.Contains(string(call.body.Attachments), `"det:`) {
 			calls++
 			continue
 		}
-		answer = call.body.Text
+		switch call.body.Text {
+		case "первый блок":
+			step = call.body.Text
+		default:
+			answer = call.body.Text
+		}
 	}
-	if want := "первый блок\n\nвторой блок"; answer != want {
-		t.Fatalf("the answer is %q, want %q: one closing message, blocks apart", answer, want)
+	if step != "первый блок" {
+		t.Fatalf("the step reached the chat as %q, want it as a line of its own", step)
+	}
+	if want := "второй блок"; answer != want {
+		t.Fatalf("the answer is %q, want %q: the step is a message, not a paragraph", answer, want)
 	}
 	if calls != 1 {
 		t.Fatalf("%d messages carried the call and its details button, want one", calls)

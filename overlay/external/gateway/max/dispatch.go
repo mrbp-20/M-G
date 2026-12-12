@@ -668,6 +668,13 @@ func (b *Bot) processMessage(ctx context.Context, in inbound, key string) {
 			b.reply(ctx, in, busyNote)
 			return
 		}
+		// The turn ran and produced messages, whatever ended it: the person with
+		// /stop, a timeout, a provider failure. They belong to this turn and are
+		// not somebody's background answer, so the watcher must look past them -
+		// until 12.12.2026 only the successful path marked the end, and a /stop on
+		// the lab stand posted six draft lines of the stopped turn into the chat
+		// (chatwatch.go, postToChats).
+		b.markTurnEnd(st.GetID())
 		stopReason := ""
 		if result != nil {
 			stopReason = string(result.StopReason)

@@ -88,6 +88,11 @@ type stubRunner struct {
 	busy int
 	// cancelled records the session ids the bot stopped through the session.
 	cancelled []string
+	// fail, when set, is what the next turn returns instead of an answer: a
+	// stopped or broken turn leaves messages behind all the same.
+	fail error
+	// failed signals that such a turn has ended, so a test can wait for it.
+	failed chan struct{}
 }
 
 func newStubRunner() *stubRunner {
@@ -96,8 +101,9 @@ func newStubRunner() *stubRunner {
 			Models: []config.ModelEntry{{Model: "openai/gpt-4o", Multimodal: true}},
 			Agent:  config.Agent{Model: "openai/gpt-4o"},
 		},
-		live:  map[string]*session.State{},
-		turns: make(chan string, 16),
+		live:   map[string]*session.State{},
+		turns:  make(chan string, 16),
+		failed: make(chan struct{}, 16),
 	}
 }
 
@@ -131,6 +137,12 @@ func (r *stubRunner) HandleSessionPromptWithSender(_ context.Context, params acp
 	r.restricted = append(r.restricted, opts != nil && opts.Restriction != nil)
 	r.mu.Unlock()
 	r.turns <- sb.String()
+	if r.fail != nil {
+		r.failed <- struct{}{}
+
+		return nil, r.fail
+	}
+
 	return &acp.SessionPromptResult{}, nil
 }
 
@@ -161,6 +173,21 @@ func (r *stubRunner) waitTurn(t *testing.T) string {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no turn ran")
 		return ""
+	}
+}
+
+func (r *stubRunner) failNext(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.fail = err
+}
+
+func (r *stubRunner) waitFailed(t *testing.T) {
+	t.Helper()
+	select {
+	case <-r.failed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the turn never failed")
 	}
 }
 

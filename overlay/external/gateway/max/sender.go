@@ -86,6 +86,16 @@ type Sender struct {
 
 	mu          sync.Mutex
 	responseBuf strings.Builder
+	// turnBuf is everything the turn has written, the steps and the closing
+	// answer alike. The chat now gets the steps in pieces of their own
+	// (closeSegment), so the answer buffer no longer holds them - while the
+	// mark the watcher reads must still cover the whole block the transcript
+	// keeps (Flush, chatwatch.go).
+	turnBuf strings.Builder
+	// lastNarration keeps the last step a card-less chat was not shown: a turn
+	// that said its piece before the closing call, and wrote nothing after it,
+	// still owes a group an answer (Flush).
+	lastNarration string
 	// detailTokens maps a tool call's id to the token its details button
 	// carries, so the output that arrives later lands on the stored call.
 	detailTokens map[string]string
@@ -200,11 +210,17 @@ func (s *Sender) SendSessionUpdate(sessionID string, update interface{}) error {
 			// the whole turn is delivered as one closing answer, and without
 			// the break the sentences around the call would run together.
 			s.responseBuf.WriteString("\n\n")
+			s.turnBuf.WriteString("\n\n")
 		}
 		s.afterTool = false
 		s.responseBuf.WriteString(u.Content.Text)
+		s.turnBuf.WriteString(u.Content.Text)
 		s.mu.Unlock()
 	case acp.ToolCallUpdate:
+		// What the model said before the call is a step of its own, not a
+		// paragraph of the closing answer: the chat reads it next to the call
+		// it explains, the way the browser shows it (12.12.2026).
+		s.closeSegment()
 		title := u.Title
 		if title == "" {
 			title = u.Kind
@@ -339,6 +355,38 @@ func (s *Sender) post(text string) bool {
 // were hidden for.
 const toolFailureNote = "⚠️ Один из инструментов не сработал, отвечаю тем, что есть."
 
+// closeSegment takes what the model said before a tool call and sends it as its
+// own line, then starts the next one empty. Until 12.12.2026 the whole turn went
+// out as one closing answer, and the steps the browser shows as separate notes
+// ("проверю, есть ли dot", "нет прав sudo, попробую иначе") were glued to the
+// answer the person was waiting for. The person asked for the browser's way.
+//
+// A group gets none of them (hideTools, config.ToolCardsHidden): a step names
+// what the machine is doing and often the paths and commands it touches, which
+// is exactly why the cards are kept out of a group. The text is remembered in
+// that case, so a turn whose answer came before its last call still has
+// something to say there (Flush).
+func (s *Sender) closeSegment() {
+	s.mu.Lock()
+	raw := strings.TrimSpace(s.responseBuf.String())
+	s.responseBuf.Reset()
+	hide := s.hideTools
+	if raw != "" && hide {
+		s.lastNarration = raw
+	}
+	s.mu.Unlock()
+
+	if raw == "" || hide {
+		return
+	}
+	text := outgoingAnswer(raw)
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	s.b.log.Debug("max: a step of the turn posted apart", "target", s.target, "runes", len([]rune(text)))
+	s.post(text)
+}
+
 // toolCallFailed reports whether a status says the call did not run to the end.
 // Pending and in_progress are still on their way and completed is done; every
 // other status - failed, cancelled, a refusal - is a call the turn went on
@@ -373,10 +421,21 @@ func (s *Sender) tellFailure() {
 func (s *Sender) Flush() {
 	s.mu.Lock()
 	raw := s.responseBuf.String()
+	whole := s.turnBuf.String()
 	text := outgoingAnswer(raw)
+	missed := s.lastNarration
 	s.responseBuf.Reset()
+	s.turnBuf.Reset()
+	s.lastNarration = ""
 	s.afterTool = false
 	s.mu.Unlock()
+
+	if strings.TrimSpace(text) == "" && s.hideTools && strings.TrimSpace(missed) != "" {
+		// A card-less chat saw none of the steps, and this turn put its answer
+		// before the closing call instead of after it: what it said last is the
+		// answer a group gets, so the turn does not end in silence.
+		text = outgoingAnswer(missed)
+	}
 
 	if s.isDetached() {
 		// The answer stays in the session: the chat belongs to another
@@ -407,10 +466,10 @@ func (s *Sender) Flush() {
 	// spellings - the answer as the turn wrote it and as the chat got it - so
 	// whatever the transcript keeps is recognised here.
 	if s.files != nil {
-		if t := strings.TrimSpace(raw); t != "" {
+		if t := strings.TrimSpace(whole); t != "" {
 			s.b.selfPosted.mark(s.files.GetID(), t)
 		}
-		s.b.selfPosted.mark(s.files.GetID(), strings.TrimSpace(text))
+		s.b.selfPosted.mark(s.files.GetID(), strings.TrimSpace(outgoingAnswer(whole)))
 	}
 	for _, chunk := range splitText(text, maxTextRunes) {
 		s.deliver(ctx, chunk)

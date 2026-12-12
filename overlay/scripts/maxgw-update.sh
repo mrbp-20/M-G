@@ -9,9 +9,15 @@
 #   --dry       rehearse the rebase in a throwaway worktree; the working tree is untouched
 #   --apply     do the rebase; on a conflict it stops and names the files
 #   --build     gofmt, vet, the release build and the adapter tests
-#   --install   back up the installed binary, stop the service, replace it, start it again;
-#               rolls back on its own if the port stays silent. MAXGW_INSTALL_DRY=1 prints
-#               the whole plan and touches nothing.
+#   --install   put a fresh build BESIDE the installed binary and stop there: the service is
+#               not touched. This is what "собирай и ставь" means - staged and reported,
+#               waiting for a word.
+#   --restart   stop the service, swap the staged build in (or restart the one it has), start
+#               it again, roll back on its own if the port stays silent. A separate command on
+#               purpose: on 12.12.2026 one command that did both let the word "ставь" restart
+#               the service, and the same rule had already been written into the error register
+#               three times (items 12, 14, 30) without holding. The fence is the command now.
+#               MAXGW_INSTALL_DRY=1 prints the whole plan of either and touches nothing.
 #   --version   the version string the next build carries
 #
 # --check and --dry are safe unattended. --apply, --build and --install change the tree or
@@ -200,12 +206,13 @@ cmd_build() {
 # install_plan prints the deferred installer: the part that must run after the process
 # replacing itself is gone. It is a separate file with plain arguments, so nothing inside it
 # needs escaping and a person can read exactly what will happen on their machine.
-install_plan() {
+restart_plan() {
 	cat <<'PLAN'
 #!/usr/bin/env bash
-# Written by maxgw-update.sh --install. Arguments: dst src bak stamp port start stdout_log
+# Written by maxgw-update.sh --restart. Arguments: dst staged bak stamp port start stdout_log
+# staged may be empty, and then the service is simply restarted with the binary it has.
 set -uo pipefail
-dst=$1; src=$2; bak=$3; stamp=$4; port=$5; start=$6; stdout_log=$7
+dst=$1; staged=$2; bak=$3; stamp=$4; port=$5; start=$6; stdout_log=$7
 log="${MAXGW_LOG:-$HOME/maxgw-update.log}"
 say() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$log"; }
 
@@ -225,7 +232,7 @@ service_pids() {
 
 listening() { ss -tln 2>/dev/null | grep -q ":$port "; }
 
-say "=== install of $stamp ==="
+say "=== restart to ${stamp:-the same build} ==="
 pids=$(service_pids)
 if [ -z "$pids" ]; then
 	say "no running service on $dst: nothing to stop"
@@ -247,19 +254,20 @@ else
 	say "stopped"
 fi
 
-# A running binary refuses writes (ETXTBSY), so the copy is retried rather than half done.
-ok=0
-for _ in $(seq 1 10); do
-	if cp "$src" "$dst" 2>>"$log"; then ok=1; break; fi
-	sleep 1
-done
-if [ "$ok" = 0 ]; then
-	say "FAIL: cannot write $dst; starting the previous build again"
-	bash "$start" >>"$log" 2>&1
-	exit 1
+# The staged file sits in the same directory, so the swap is a rename: atomic, and it cannot
+# meet ETXTBSY, which a plain copy met while the service still held the file (11.11, 12.12 -
+# "Text file busy"). The service is already stopped at this point either way.
+if [ -n "$staged" ] && [ -f "$staged" ]; then
+	if ! mv -f "$staged" "$dst" 2>>"$log"; then
+		say "FAIL: cannot replace $dst; starting the previous build again"
+		bash "$start" >>"$log" 2>&1
+		exit 1
+	fi
+	chmod 755 "$dst"
+	say "installed $dst ($stamp)"
+else
+	say "no staged build: restarting $dst as it is"
 fi
-chmod 755 "$dst"
-say "installed $dst ($stamp)"
 
 bash "$start" >>"$log" 2>&1
 say "start script exit: $?"
@@ -289,42 +297,90 @@ exit 1
 PLAN
 }
 
-# cmd_install puts a fresh build in place without ever writing to a binary that is running.
-# The order is: prove the candidate runs this configuration, back up, then hand a detached
-# shell the job of stopping the service, replacing the file, starting it again and rolling
-# back if the port stays silent. The restart waits 45 s so the answer that asked for the
-# install reaches the surface before its writer goes away.
+# cmd_install stages a fresh build beside the installed one and stops there: the service is not
+# touched. It used to stop the service and restart it, and that cost an unasked restart on
+# 12.12.2026 - the word "ставь" was read as permission to restart. The same rule had been
+# written into the error register three times (items 12, 14, 30) and did not hold, so the fence
+# is the command itself: what "ставь" runs cannot restart. Staging also proves the candidate
+# runs this configuration before anything is promised about it.
 cmd_install() {
-	local src="build/$BIN_NAME" dst="$BIN_DIR/$BIN_NAME" stamp bak port log plan
+	local src="build/$BIN_NAME" dst="$BIN_DIR/$BIN_NAME" staged="$BIN_DIR/$BIN_NAME.incoming" stamp
 	[ -f "$src" ] || die "no $src: run --build first"
-	stamp=$(version_string)
+	# The version reported here is the binary's own, not this script's counter: the counter has
+	# confused a report before (the installer said .274 about a .257 binary), and the person
+	# reading it deserves the number that will actually run.
+	stamp=$("$src" --version 2>/dev/null | head -1 | tr ' ' '-')
+	[ -n "$stamp" ] || stamp=$(version_string)
 	if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
-		say "the installed binary is already this build ($stamp)"
+		say "the installed binary is already this build ($stamp); nothing to stage"
 		return 0
 	fi
 	# Nothing on disk changes until the candidate proves it can run this configuration.
 	check_subsystems "$src"
+	if [ "${MAXGW_INSTALL_DRY:-0}" = 1 ]; then
+		say "dry run: nothing is copied, stopped or restarted"
+		say "  build:  $src ($stamp)"
+		say "  staged: $staged"
+		say "  the service keeps running: $(installed_version)"
+		say "a restart happens only with --restart, on a separate word from the person"
+		return 0
+	fi
+	mkdir -p "$BIN_DIR" || die "cannot create $BIN_DIR"
+	cp "$src" "$staged.tmp" || die "cannot write $staged.tmp"
+	chmod 755 "$staged.tmp"
+	mv -f "$staged.tmp" "$staged" || die "cannot stage $staged"
+	say "staged $staged ($stamp)"
+	say "the service was not touched: it still runs $(installed_version)"
+	say "restart is a separate word: --restart, and only when the person says it"
+	return 0
+}
+
+# installed_version names what the service runs right now, for the report after staging.
+installed_version() {
+	local dst="$BIN_DIR/$BIN_NAME"
+	if [ ! -x "$dst" ]; then
+		printf 'nothing\n'
+		return
+	fi
+	"$dst" --version 2>/dev/null | head -1 || printf 'unknown\n'
+}
+
+# cmd_restart is the half that touches the machine: stop, swap the staged build in (or restart
+# the binary it already has), start, verify, roll back. It is a command of its own so that
+# staging can never restart by accident. The restart waits 45 s so the answer that asked for it
+# reaches the surface before its writer goes away.
+cmd_restart() {
+	local dst="$BIN_DIR/$BIN_NAME" staged="$BIN_DIR/$BIN_NAME.incoming" stamp bak port log plan cur
+	port="${MAXGW_PORT:-12345}"
+	log="$HOME/maxgw-update.log"
+	[ -f "$dst" ] || [ -f "$staged" ] || die "neither $dst nor a staged build exists: run --install first"
+	stamp=""
+	if [ -f "$staged" ]; then
+		check_subsystems "$staged"
+		stamp=$("$staged" --version 2>/dev/null | head -1 | tr ' ' '-')
+	fi
 	bak=""
 	if [ -f "$dst" ]; then
 		# The backup is named after the build it holds, not after the one replacing it: a
 		# file called ...max.222.bak that actually contains max.220 is a trap at rollback time.
-		local cur
 		cur=$("$dst" --version 2>/dev/null | head -1 | tr ' ' '-')
-		[ -n "$cur" ] || cur="$stamp"
+		[ -n "$cur" ] || cur="unknown"
 		bak="$dst.$cur.bak-$(date +%Y%m%d-%H%M%S)"
 	fi
-	port="${MAXGW_PORT:-12345}"
-	log="$HOME/maxgw-update.log"
 
 	if [ "${MAXGW_INSTALL_DRY:-0}" = 1 ]; then
 		say "dry run: nothing will be stopped, replaced or restarted"
-		say "  build:   $src ($stamp)"
+		if [ -f "$staged" ]; then
+			say "  new binary: $staged ($stamp)"
+		else
+			say "  new binary: none staged - the service is restarted with the binary it has"
+		fi
 		say "  install: $dst"
 		say "  backup:  ${bak:-none, nothing is installed yet}"
 		say "  port:    $port, log: $log, start script: $START_SCRIPT"
 		say "the plan, in order:"
 		say "  1. find the service by reading /proc (never pkill -f) and stop it, waiting up to 40 s"
-		say "  2. copy the build over the installed binary, retrying briefly while the file is held"
+		say "  2. rename the staged build over the installed binary (atomic, no ETXTBSY)"
 		say "  3. start the service with $START_SCRIPT"
 		say "  4. wait up to 120 s for port $port, then print the version now answering"
 		say "  5. if the port stays silent: restore ${bak:-the previous binary}, start it, report"
@@ -335,14 +391,14 @@ cmd_install() {
 		cp -p "$dst" "$bak" || die "cannot back up $dst"
 		say "backed up the installed binary to $bak"
 	fi
-	plan=$(mktemp "${TMPDIR:-/tmp}/maxgw-install-XXXXXX") || die "cannot create the plan file"
-	install_plan >"$plan" || die "cannot write the plan file"
+	plan=$(mktemp "${TMPDIR:-/tmp}/maxgw-restart-XXXXXX") || die "cannot create the plan file"
+	restart_plan >"$plan" || die "cannot write the plan file"
 	chmod 755 "$plan"
 	say "restarting in 45 s; the log is $log"
 	set +u
-	setsid --fork bash -c "sleep 45; bash '$plan' '$dst' '$src' '$bak' '$stamp' '$port' '$START_SCRIPT' '$STDOUT_LOG'; rm -f '$plan'" >/dev/null 2>&1
+	setsid --fork bash -c "sleep 45; bash '$plan' '$dst' '$staged' '$bak' '$stamp' '$port' '$START_SCRIPT' '$STDOUT_LOG'; rm -f '$plan'" >/dev/null 2>&1
 	set -u
-	say "install handed to a detached shell; it stops the service, replaces the binary, starts it and rolls back if the port stays silent"
+	say "restart handed to a detached shell; it stops the service, swaps the build in, starts it and rolls back if the port stays silent"
 	return 0
 }
 
@@ -352,11 +408,12 @@ case "${1:-}" in
 --apply) cmd_apply ;;
 --build) cmd_build ;;
 --install) cmd_install ;;
+--restart) cmd_restart ;;
 --version)
 	say "$(version_string)"
 	;;
 *)
-	sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
 	exit 2
 	;;
 esac

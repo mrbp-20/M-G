@@ -276,10 +276,15 @@ func TestSender_PostsTheAnswerOnlyWhenTheTurnEnds(t *testing.T) {
 	}
 }
 
-// TestSender_KeepsOneBlockForTheWholeTurn: the text of a turn goes out as the
-// closing answer even when tool calls broke it into blocks, so a turn reads as
-// what was done and then what it has to say.
-func TestSender_KeepsOneBlockForTheWholeTurn(t *testing.T) {
+// TestSender_KeepsTheChunksOfOneMessageTogether: the deltas of one message of
+// the model reach the chat as one message, and the step that led to a tool call
+// stays apart from the answer that follows it.
+//
+// The second half of that used to be the other way round: the whole turn went
+// out as one closing answer, blocks and all. On 12.12.2026 the person asked for
+// the steps the browser shows to be their own lines in MAX too, and the answer
+// to hold nothing but the answer (sender.go, closeSegment).
+func TestSender_KeepsTheChunksOfOneMessageTogether(t *testing.T) {
 	f := newSendServer(t)
 	b := testBot(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -287,24 +292,34 @@ func TestSender_KeepsOneBlockForTheWholeTurn(t *testing.T) {
 	s := b.newSender(ctx, f.client(t), Target{UserID: 7})
 
 	for _, u := range []interface{}{
-		chunk("Сначала посчитаю."),
+		chunk("Сначала "),
+		chunk("посчитаю."),
 		acp.ToolCallUpdate{ToolCallID: "call-1", Title: "websearch"},
-		chunk("Вот итог."),
+		chunk("Вот "),
+		chunk("итог."),
 	} {
 		if err := s.SendSessionUpdate("sess", u); err != nil {
 			t.Fatalf("SendSessionUpdate: %v", err)
 		}
 	}
 	s.Flush()
-	f.waitSends(t, 2, 5*time.Second)
+	f.waitSends(t, 3, 5*time.Second)
 
-	calls := f.sends()
-	answer := calls[len(calls)-1].body.Text
-	if !strings.Contains(answer, "Сначала посчитаю.") || !strings.Contains(answer, "Вот итог.") {
-		t.Fatalf("the closing answer lost part of the turn: %q", answer)
+	var step, answer string
+	for _, call := range f.sends() {
+		switch {
+		case strings.Contains(string(call.body.Attachments), `"det:`):
+		case call.body.Text == "Сначала посчитаю.":
+			step = call.body.Text
+		default:
+			answer = call.body.Text
+		}
 	}
-	if !strings.Contains(answer, "Сначала посчитаю.\n\nВот итог.") {
-		t.Fatalf("the blocks around the tool call were glued together: %q", answer)
+	if step != "Сначала посчитаю." {
+		t.Fatalf("the step reached the chat as %q: the deltas of one message were split", step)
+	}
+	if answer != "Вот итог." {
+		t.Fatalf("the answer is %q, want %q: it carries the step or lost a delta", answer, "Вот итог.")
 	}
 }
 

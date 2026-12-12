@@ -4,7 +4,7 @@
 
 Порядок чтения для новичка: `bot.go` (адаптер и его настройки), `dispatch.go` (что происходит с входящим сообщением), `sender.go` (что видит чат), затем `documents.go` и `pictures.go` (файлы и картинки), `incoming.go` (файлы от человека), `client.go` (API) и `model.go` (типы обмена).
 
-Файлов: 29, типов: 54, функций: 376; с описанием в коде: 397 из 430.
+Файлов: 29, типов: 54, функций: 377; с описанием в коде: 398 из 431.
 
 ## Содержание
 
@@ -34,7 +34,7 @@
 - [external/gateway/max/reask.go](#externalgatewaymaxreaskgo) — типов: 0, функций: 5
 - [external/gateway/max/replyquote.go](#externalgatewaymaxreplyquotego) — типов: 0, функций: 4
 - [external/gateway/max/resume.go](#externalgatewaymaxresumego) — типов: 4, функций: 25
-- [external/gateway/max/sender.go](#externalgatewaymaxsendergo) — типов: 4, функций: 49
+- [external/gateway/max/sender.go](#externalgatewaymaxsendergo) — типов: 4, функций: 50
 - [external/gateway/max/stop.go](#externalgatewaymaxstopgo) — типов: 0, функций: 10
 - [external/gateway/max/tooldetails.go](#externalgatewaymaxtooldetailsgo) — типов: 3, функций: 25
 
@@ -588,6 +588,7 @@
 - `func (s *Sender) SendSessionUpdate(sessionID string, update interface{}) error` — SendSessionUpdate handles the agent's streaming events.
 - `func outgoingAnswer(text string) string` — outgoingAnswer is answer text as a chat can show it: the placement markers of shared files exist for the web UI, which draws the artifact card where the marker stands, and no messenger renders them. The strip runs on the whole text at once, never on each accumulated chunk - a strip trims whitespace, and doing it per chunk would eat the spaces and newlines between chunks and glue words together. The stored message keeps its markers: only the way out is stripped.
 - `func (s *Sender) post(text string) bool` — post sends a message of its own: a note that does not belong to the answer. It travels the answer's road: cut at the platform's limit, retried while the platform is briefly quiet, parked when the refusal will stand. Until 22.11.2026 it did none of that - the mirrored answer of a turn started in the browser went out as one text of 11 562 units, MAX answered "Field 'text' size (11562) must be at most 4000", and two answers of that evening (17:46 and 17:48) left nothing in the chat but a warning in the log.
+- `func (s *Sender) closeSegment()` — closeSegment takes what the model said before a tool call and sends it as its own line, then starts the next one empty. Until 12.12.2026 the whole turn went out as one closing answer, and the steps the browser shows as separate notes ("проверю, есть ли dot", "нет прав sudo, попробую иначе") were glued to the answer the person was waiting for. The person asked for the browser's way. A group gets none of them (hideTools, config.ToolCardsHidden): a step names what the machine is doing and often the paths and commands it touches, which is exactly why the cards are kept out of a group. The text is remembered in that case, so a turn whose answer came before its last call still has something to say there (Flush).
 - `func toolCallFailed(status string) bool` — toolCallFailed reports whether a status says the call did not run to the end. Pending and in_progress are still on their way and completed is done; every other status - failed, cancelled, a refusal - is a call the turn went on without.
 - `func (s *Sender) tellFailure()` — tellFailure says the line once per turn: a turn that loses three calls is still one turn with one problem to report.
 - `func (s *Sender) Flush()` — Flush posts the answer of the turn as its closing messages, continued in further messages when it does not fit in one. Everything the turn did went out before this, so the answer is the last thing the chat receives.
