@@ -71,6 +71,11 @@ type Sender struct {
 	ctx    context.Context
 	c      *Client
 	target Target
+	// sessionID is the conversation this turn runs in, empty for a sender that
+	// is only about to post something. The mirror reads it off the record of
+	// turns in flight to tell its own turn from a stranger's (bot.go, ownTurns;
+	// mirror.go, MirrorTurn).
+	turnSession string
 
 	// refuseApprovals is set for the turn of somebody who is not the bot's
 	// admin: every permission request is refused, the agent's own included.
@@ -123,6 +128,15 @@ type Sender struct {
 	cards       map[string]*cardState
 	cardsPosted int
 	cardsHidden int
+	// filesSent and picturesSent remember the artefacts this turn has already
+	// delivered. The core reports a finished call more than once - a call
+	// arrives as it starts and again with what it returned - and every report
+	// used to send the document again: on 13.12.2026 at 09:00 the same
+	// 4 595-byte file reached the chat twice, two seconds apart, and the person
+	// rightly asked why there were two. A document is something somebody asked
+	// for; a second copy looks like a defect, because it is one.
+	filesSent    map[string]bool
+	picturesSent map[string]bool
 	// detached is set when the chat this turn writes into is switched to another
 	// conversation (/resume): the turn keeps running in its own session, which
 	// the web UI still shows, but it stops writing into the chat - no text, no

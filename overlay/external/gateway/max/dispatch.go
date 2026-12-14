@@ -530,6 +530,10 @@ func (b *Bot) processMessage(ctx context.Context, in inbound, key string) {
 	}
 
 	sender := b.newSender(tctx, c, b.answerTarget(in))
+	// The conversation this turn belongs to, on the sender itself: the core
+	// wraps the sender for the other surfaces, and the mirror (mirror.go) can
+	// only tell its own turn from a stranger's by this record.
+	sender.turnSession = st.GetID()
 	// A turn in flight is on record, so a switch of the chat can stop it from
 	// writing where it no longer belongs (resume.go, bot.go: detachChat).
 	b.trackSender(sender)

@@ -153,6 +153,12 @@ type Bot struct {
 	// belongs to it (resume.go, sender.go).
 	activeMu sync.Mutex
 	active   map[*Sender]Target
+	// ownTurns counts the turns of this bot in flight by conversation. The core
+	// wraps a turn's sender for the other surfaces (session.Mirror), so a type
+	// assertion cannot tell a turn this bot started from one it only follows -
+	// on 13.12.2026 that made the chat a second road for its own turn
+	// (mirror.go, MirrorTurn).
+	ownTurns map[string]int
 
 	// running holds the cancellation of the turns in flight, by session key, so
 	// /stop ends one the moment it arrives instead of waiting behind it
@@ -172,6 +178,12 @@ func (b *Bot) trackSender(s *Sender) {
 		b.active = make(map[*Sender]Target)
 	}
 	b.active[s] = s.target
+	if id := s.turnSession; id != "" {
+		if b.ownTurns == nil {
+			b.ownTurns = make(map[string]int)
+		}
+		b.ownTurns[id]++
+	}
 	b.activeMu.Unlock()
 }
 
@@ -179,7 +191,27 @@ func (b *Bot) trackSender(s *Sender) {
 func (b *Bot) untrackSender(s *Sender) {
 	b.activeMu.Lock()
 	delete(b.active, s)
+	if id := s.turnSession; id != "" && b.ownTurns != nil {
+		if n := b.ownTurns[id] - 1; n > 0 {
+			b.ownTurns[id] = n
+		} else {
+			delete(b.ownTurns, id)
+		}
+	}
 	b.activeMu.Unlock()
+}
+
+// ownTurn reports whether a turn this bot started is running in the session.
+// The mirror reads it instead of the sender's type: the core hands the mirror a
+// wrapper, and a wrapper of our own turn is still our own turn (mirror.go).
+func (b *Bot) ownTurn(sessionID string) bool {
+	if sessionID == "" {
+		return false
+	}
+	b.activeMu.Lock()
+	defer b.activeMu.Unlock()
+
+	return b.ownTurns[sessionID] > 0
 }
 
 // detachChat stops the turns of a chat that no longer owns them: after a switch

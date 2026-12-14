@@ -4,11 +4,11 @@
 
 Порядок чтения для новичка: `bot.go` (адаптер и его настройки), `dispatch.go` (что происходит с входящим сообщением), `sender.go` (что видит чат), затем `documents.go` и `pictures.go` (файлы и картинки), `incoming.go` (файлы от человека), `client.go` (API) и `model.go` (типы обмена).
 
-Файлов: 29, типов: 54, функций: 377; с описанием в коде: 398 из 431.
+Файлов: 29, типов: 54, функций: 380; с описанием в коде: 401 из 434.
 
 ## Содержание
 
-- [external/gateway/max/bot.go](#externalgatewaymaxbotgo) — типов: 3, функций: 17
+- [external/gateway/max/bot.go](#externalgatewaymaxbotgo) — типов: 3, функций: 18
 - [external/gateway/max/burst.go](#externalgatewaymaxburstgo) — типов: 2, функций: 6
 - [external/gateway/max/chatwatch.go](#externalgatewaymaxchatwatchgo) — типов: 2, функций: 16
 - [external/gateway/max/client.go](#externalgatewaymaxclientgo) — типов: 5, функций: 35
@@ -17,7 +17,7 @@
 - [external/gateway/max/dedupe.go](#externalgatewaymaxdedupego) — типов: 1, функций: 3
 - [external/gateway/max/delivery.go](#externalgatewaymaxdeliverygo) — типов: 0, функций: 4
 - [external/gateway/max/dispatch.go](#externalgatewaymaxdispatchgo) — типов: 2, функций: 21
-- [external/gateway/max/documents.go](#externalgatewaymaxdocumentsgo) — типов: 1, функций: 15
+- [external/gateway/max/documents.go](#externalgatewaymaxdocumentsgo) — типов: 1, функций: 16
 - [external/gateway/max/groups.go](#externalgatewaymaxgroupsgo) — типов: 1, функций: 17
 - [external/gateway/max/groups_stub.go](#externalgatewaymaxgroups_stubgo) — типов: 1, функций: 8
 - [external/gateway/max/history.go](#externalgatewaymaxhistorygo) — типов: 1, функций: 14
@@ -29,7 +29,7 @@
 - [external/gateway/max/model.go](#externalgatewaymaxmodelgo) — типов: 14, функций: 15
 - [external/gateway/max/nopreview.go](#externalgatewaymaxnopreviewgo) — типов: 0, функций: 2
 - [external/gateway/max/outbox.go](#externalgatewaymaxoutboxgo) — типов: 2, функций: 9
-- [external/gateway/max/pictures.go](#externalgatewaymaxpicturesgo) — типов: 1, функций: 2
+- [external/gateway/max/pictures.go](#externalgatewaymaxpicturesgo) — типов: 1, функций: 3
 - [external/gateway/max/poll.go](#externalgatewaymaxpollgo) — типов: 1, функций: 3
 - [external/gateway/max/reask.go](#externalgatewaymaxreaskgo) — типов: 0, функций: 5
 - [external/gateway/max/replyquote.go](#externalgatewaymaxreplyquotego) — типов: 0, функций: 4
@@ -50,6 +50,7 @@
 
 - `func (b *Bot) trackSender(s *Sender)` — trackSender remembers a turn in flight.
 - `func (b *Bot) untrackSender(s *Sender)` — untrackSender forgets a turn that ended.
+- `func (b *Bot) ownTurn(sessionID string) bool` — ownTurn reports whether a turn this bot started is running in the session. The mirror reads it instead of the sender's type: the core hands the mirror a wrapper, and a wrapper of our own turn is still our own turn (mirror.go).
 - `func (b *Bot) detachChat(chat Target, keep string) int` — detachChat stops the turns of a chat that no longer owns them: after a switch to another conversation they keep running in their own sessions, where the web UI still shows them, but they stop writing into the chat. Only a document still goes out, because it was asked for here (documents.go).
 - `func New(cfg *config.MaxGatewayConfig, runner SessionRunner, cwd string, log *slog.Logger, storePath, cursorPath string, mirror session.TurnMirror) *Bot` — New returns a MAX adapter reading cfg, keeping its poll marker in cursorPath and the chat-to-session map in storePath; "" for either keeps it in memory only. The logger is expected to be tagged with the gateway.max component, which serve_max.go does.
 - `func (b *Bot) notifyAdmins(ctx context.Context, text string)` — notifyAdmins sends one message to every admin of the bot, each in their own chat. One admin's failure does not stop the others, and a failure is said in the log rather than swallowed.
@@ -263,6 +264,7 @@
 - `func outgoingKind(name string) string` — outgoingKind says how a file is sent: "" when this gateway does not send that kind at all, else "video", "audio" or "file" - the three attachment types MAX keeps apart.
 - `func fileLimit(kind string) int64` — fileLimit is the largest file of this kind that may go out: the platform's own limits for video and sound, our measured one for documents.
 - `func (s *Sender) sendFiles(sessionID string, files []session.ToolFile)` — sendFiles posts the documents a finished call of the chat's own session left for it, one message each, captioned with the name and what the client wrote. Only artefacts of this chat's session are sent: a subagent's call belongs to another session and is not the chat's to see, and an id the session does not hold resolves to nothing. A document the messenger refuses is left out and the answer still comes.
+- `func (s *Sender) freshFiles(files []session.ToolFile) []session.ToolFile` — freshFiles drops the artefacts this turn has already delivered. The core reports a finished call more than once, and every report used to send the file again: on 13.12.2026 at 09:00 the same 4 595-byte document reached the chat twice, two seconds apart. An artefact without an id cannot be compared and goes through as it is.
 - `func (s *Sender) postDocument(sessionDir string, file session.ToolFile)` — postDocument resolves one artefact and sends it, logging what it cost. Every failure is one document's own: the turn goes on.
 - `func (s *Sender) sendFileMessage(ctx context.Context, out Outgoing, pauses []time.Duration) (string, int, error)` — sendFileMessage posts a message carrying a document and retries only the message: attachment.not.ready says the upload is still being processed and answers a later attempt, while a repeated upload would leave a second copy.
 - `func documentCaption(name, written string) string` — documentCaption is the name first and what the client wrote after it, cut at the message budget with an ellipsis so the API never refuses the length. The budget is counted the way the answer splitting counts it (splitText): in the units MAX itself uses, on the text as it leaves the machine. A rune count let 4000 emoji arrive as 8000 units, the platform then refused the message carrying the file, and the refusal was silent (cross-review 06.12.2026).
@@ -499,6 +501,7 @@
 ### Функции
 
 - `func (s *Sender) sendPictures(sessionID string, images []session.ToolImage)` — sendPictures posts the pictures a finished call of the chat's own session showed the model (read on an image file), one message each, captioned with the file's name, so the chat sees what the agent looked at while the turn runs. The asset is a bare name inside the session's assets directory; any other spelling is not a copy this session made, and is not read. The bytes decide, not the name: a file that is no picture (replaced since the call, damaged) is not uploaded. A picture the messenger refuses is left out, and the answer still comes. A subagent's calls belong to another session and are not the chat's to see.
+- `func (s *Sender) freshPicture(asset string) bool` — freshPicture reports whether this turn has not shown that picture yet. The core reports a finished call more than once, and a picture pushed on every report would fill the chat with the same face (documents.go, freshFiles, has the same story about a document on 13.12.2026).
 - `func (s *Sender) postPicture(name string, data []byte) error` — postPicture stores one picture and sends it as a message of its own, captioned with its name. The timeout is per picture, so a slow upload costs one picture and not the turn.
 
 ## external/gateway/max/poll.go

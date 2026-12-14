@@ -171,12 +171,60 @@ func (s *Sender) sendFiles(sessionID string, files []session.ToolFile) {
 
 		return
 	}
+	files = s.freshFiles(files)
+	if len(files) == 0 {
+		return
+	}
 	// One document is waited out here, in the turn's own goroutine: a 50 MB file
 	// at a slow link holds the answer back for up to documentTimeout. Pictures do
 	// the same for a minute, and a document is worth the longer wait.
 	for _, file := range files {
 		s.postDocument(dir, file)
 	}
+}
+
+// freshFiles drops the artefacts this turn has already delivered. The core
+// reports a finished call more than once, and every report used to send the
+// file again: on 13.12.2026 at 09:00 the same 4 595-byte document reached the
+// chat twice, two seconds apart. An artefact without an id cannot be compared
+// and goes through as it is.
+func (s *Sender) freshFiles(files []session.ToolFile) []session.ToolFile {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.filesSent == nil {
+		s.filesSent = make(map[string]bool, len(files))
+	}
+	fresh := make([]session.ToolFile, 0, len(files))
+	for _, file := range files {
+		id := strings.TrimSpace(file.ID)
+		// One document can arrive as two artefacts of the same file: the core
+		// collects it from the call's result and again from the session, and the
+		// two ids differ (13.12.2026 - a file written and shared in one turn left
+		// the chat with two attachments). Content is the honest identity here:
+		// the name and the size.
+		content := "content\x00" + file.Name + "\x00" + fmt.Sprintf("%d", file.Size)
+		keys := []string{content}
+		if id != "" {
+			keys = append(keys, "id\x00"+id)
+		}
+		sent := false
+		for _, key := range keys {
+			if s.filesSent[key] {
+				sent = true
+			}
+		}
+		if sent {
+			s.b.log.Debug("max: document already sent in this turn", "id", id, "name", file.Name)
+
+			continue
+		}
+		for _, key := range keys {
+			s.filesSent[key] = true
+		}
+		fresh = append(fresh, file)
+	}
+
+	return fresh
 }
 
 // postDocument resolves one artefact and sends it, logging what it cost. Every

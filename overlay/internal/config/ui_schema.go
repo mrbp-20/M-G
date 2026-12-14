@@ -82,6 +82,25 @@ func boolPropDefault(title, description string, def bool) map[string]interface{}
 	return out
 }
 
+// inheritableBoolProp lets the form distinguish an unset override from false.
+func inheritableBoolProp(title, description string) map[string]interface{} {
+	out := boolProp(title, description)
+	out["x-coddy-inheritable-boolean"] = true
+	return out
+}
+
+func responsesModelSchema() map[string]interface{} {
+	out := objectSchema("Responses API", "Optional settings for this model on the Responses API.", map[string]interface{}{
+		"use_api":              boolProp("Use Responses API", "For a provider of type openai, send this model's requests to Responses instead of Chat Completions."),
+		"dynamic_instructions": inheritableBoolProp("Dynamic instructions", "Override support for request-specific instructions. Inherit uses the default for the model and endpoint."),
+		"lossless_replay":      inheritableBoolProp("Lossless replay", "Override support for replaying ordered Responses items. Inherit uses the default for the model and endpoint."),
+	}, []string{"use_api", "dynamic_instructions", "lossless_replay"}, nil)
+	// Do not seed an unset capability with false when adding a model or editing
+	// another key in this block; that would override the automatic default.
+	out["default"] = map[string]interface{}{}
+	return out
+}
+
 func objectSchema(title, description string, props map[string]interface{}, order []string, required []string) map[string]interface{} {
 	out := map[string]interface{}{
 		"type":                 "object",
@@ -280,12 +299,12 @@ func UISchemaMap() map[string]interface{} {
 			"type":        "string",
 			"title":       "Provider type",
 			"description": "Wire protocol for this provider entry.",
-			"enum":        []string{"openai", "anthropic", "neuraldeep", "opencode", "codex", "devin", "kimi", "acp", "cursor"},
+			"enum":        []string{"openai", "anthropic", "neuraldeep", "opencode", "codex", "devin", "kimi", "grok", "acp", "cursor"},
 		},
 		"mode":          map[string]interface{}{"type": "string", "title": "Kimi mode", "description": "Kimi credential mode; empty selects subscription.", "enum": []string{"", "subscription", "platform"}},
 		"kimi_identity": strProp("Kimi identity", "Stable random identity of this Kimi provider row."),
 		"region":        map[string]interface{}{"type": "string", "title": "Kimi region", "description": "Kimi region; empty selects global.", "enum": []string{"", "global", "china"}},
-		"api_base":      strProp("API base URL", "Optional override of the provider's default API base URL. For neuraldeep it picks the deployment (Russia or the international mirror); for opencode it picks the gateway (the Go subscription or pay-as-you-go Console); ignored by codex and devin, which use their official endpoints, and by acp, whose agent runs on this machine."),
+		"api_base":      strProp("API base URL", "Optional override of the provider's default API base URL. For neuraldeep it picks the deployment (Russia or the international mirror); for opencode it picks the gateway (the Go subscription or pay-as-you-go Console); for grok the default is https://cli-chat-proxy.grok.com/v1 and the CLI login token is sent only to that host; ignored by codex and devin, which use their official endpoints, and by acp, whose agent runs on this machine."),
 		"user_agent": map[string]interface{}{
 			"type":        "string",
 			"title":       "User-Agent",
@@ -347,6 +366,7 @@ func UISchemaMap() map[string]interface{} {
 			true),
 		"toolset": strProp("Toolset",
 			"The toolset a session on this model is offered its tools by, unless the session picks another. Empty offers every tool the mode would. Spares a small-context local model the schemas of tools it never calls."),
+		"responses": responsesModelSchema(),
 	}
 	toolsetProps := map[string]interface{}{
 		"name": strProp("Name", "What models and the /toolset command call it: letters, digits, '.', '_' and '-'. default is reserved: it means every tool the mode offers."),
@@ -557,7 +577,7 @@ func UISchemaMap() map[string]interface{} {
 			"title":       "Logical models",
 			"description": "Named model entries the agent and UI can select; ids reference provider prefixes.",
 			"items": objectSchema("", "", modelProps,
-				[]string{"model", "kimi_metadata", "max_tokens", "temperature", "max_context_tokens", "multimodal", "image_generation", "stream", "reasoning_levels", "reasoning_default", "allow_reasoning_off", "toolset"},
+				[]string{"model", "kimi_metadata", "max_tokens", "temperature", "max_context_tokens", "multimodal", "image_generation", "stream", "reasoning_levels", "reasoning_default", "allow_reasoning_off", "toolset", "responses"},
 				[]string{"model"}),
 		},
 		"toolsets": map[string]interface{}{
@@ -1005,7 +1025,7 @@ func UISchemaMap() map[string]interface{} {
 			map[string]interface{}{
 				"enable":            boolProp("Enabled", "Master switch for compaction (manual command and automatic trigger). Defaults to true."),
 				"auto_enable":       boolProp("Enabled", "Compact on its own: fold older turns at the threshold, or the earlier steps of a long turn when there is no earlier turn, and compact and ask again once when the provider refuses a request as larger than its context window. Off keeps manual compaction available. Defaults to true."),
-				"threshold_percent": intProp("Threshold (%)", "Compact when the estimated context reaches this percent of the model's context window (1..100, default 80): its max_context_tokens, else the window its provider reports, else 128000."),
+				"threshold_percent": intProp("Threshold (%)", fmt.Sprintf("Compact when the estimated context reaches this percent of the model's context window (1..100, default %d): its max_context_tokens, else the window its provider reports, else 128000.", CompactionDefaultThresholdPercent)),
 				"keep_recent_turns": intProp("Keep recent turns", "How many most recent user turns stay verbatim after compaction (default 2; 0 summarizes everything). With no more turns than that, automatic compaction still folds the older ones and keeps the prompt being answered."),
 				"instructions":      map[string]interface{}{"type": "string", "title": "Summary instructions", "description": "Optional standing instructions for every compaction summary. Maximum 1024 Unicode codepoints, including whitespace.", "default": "", "maxLength": 1024, "x-coddy-multiline": true},
 				"model":             strProp("Summarizer model", "Optional models[].model for the summarization call; empty uses the session model."),

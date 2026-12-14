@@ -79,6 +79,9 @@ func (s *Sender) sendPictures(sessionID string, images []session.ToolImage) {
 	}
 	assets := session.AssetsPath(dir)
 	for _, img := range images {
+		if !s.freshPicture(img.Asset) {
+			continue
+		}
 		if img.Asset == "" || filepath.Base(img.Asset) != img.Asset || img.Asset == "." || img.Asset == ".." {
 			continue
 		}
@@ -104,6 +107,29 @@ func (s *Sender) sendPictures(sessionID string, images []session.ToolImage) {
 			s.b.log.Warn("max: send picture", "name", name, "err", err)
 		}
 	}
+}
+
+// freshPicture reports whether this turn has not shown that picture yet. The
+// core reports a finished call more than once, and a picture pushed on every
+// report would fill the chat with the same face (documents.go, freshFiles, has
+// the same story about a document on 13.12.2026).
+func (s *Sender) freshPicture(asset string) bool {
+	if asset == "" {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.picturesSent == nil {
+		s.picturesSent = make(map[string]bool)
+	}
+	if s.picturesSent[asset] {
+		s.b.log.Debug("max: picture already shown in this turn", "asset", asset)
+
+		return false
+	}
+	s.picturesSent[asset] = true
+
+	return true
 }
 
 // postPicture stores one picture and sends it as a message of its own,

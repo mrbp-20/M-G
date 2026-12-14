@@ -116,6 +116,16 @@ func (b *Bot) MirrorTurn(sessionID string, primary acp.UpdateSender) (acp.Update
 	if _, own := primary.(*Sender); own {
 		return primary, func() {}
 	}
+	// A turn this bot started is ours even when the core has wrapped its sender
+	// for the other surfaces (session.Mirror, dispatch.go): the wrapper is not a
+	// *Sender, and on 13.12.2026 at 09:56 that made the chat a second road for
+	// its own turn - the card was dropped by the text guard, the answer by the
+	// same, while the permission was asked twice and one 10 902-byte file left
+	// as two attachments, 1.5 s apart. The fact is the record of turns in
+	// flight, not the type of the sender.
+	if b.ownTurn(sessionID) {
+		return primary, func() {}
+	}
 	chat, release := b.chatSender(sessionID)
 	if chat == nil {
 		return primary, func() {}

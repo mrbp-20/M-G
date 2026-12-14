@@ -619,3 +619,60 @@ func TestPostDocument_RefusesAnUnsupportedKind(t *testing.T) {
 		t.Errorf("отказ = %q, хотим в нём вид и причину", text)
 	}
 }
+
+func TestSendFiles_SendsTheSameDocumentOnce(t *testing.T) {
+	// The field case of 13.12.2026 at 09:00: the core reported the finished call
+	// twice, and each report sent the document again - two attachments of the
+	// same 4 595 bytes, two seconds apart, and a fair question about why.
+	u := newUploadServer(t, `{"token":"file-token"}`)
+	sessionDir := t.TempDir()
+	workspace := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workspace, "doc.pdf"), []byte("%PDF-1.4 one document, reported twice"), 0o644); err != nil {
+		t.Fatalf("write the workspace file: %v", err)
+	}
+	artefact, err := session.CaptureArtifact(sessionDir, workspace, "doc.pdf")
+	if err != nil {
+		t.Fatalf("capture: %v", err)
+	}
+
+	s := fileSender(t, u)
+	s.files = stubFiles{id: "sess-turn", dir: sessionDir, cwd: workspace}
+	file := session.ToolFile{ID: artefact.ID, Name: "doc.pdf", MIMEType: "application/pdf"}
+
+	s.sendFiles("sess-turn", []session.ToolFile{file})
+	s.sendFiles("sess-turn", []session.ToolFile{file})
+
+	if len(u.messages) != 1 {
+		t.Fatalf("messages = %d, want the document once: a second report is not a second file", len(u.messages))
+	}
+}
+
+// TestSendFiles_TwoArtefactsOfOneFileAreOneAttachment is the other half of the
+// same field case: a file written and shared in one turn arrives as two
+// artefacts of one file with different ids, and on 13.12.2026 at 09:56 that left
+// the chat with two attachments 1.5 s apart. Content is the identity here.
+func TestSendFiles_TwoArtefactsOfOneFileAreOneAttachment(t *testing.T) {
+	u := newUploadServer(t, `{"token":"file-token"}`)
+	sessionDir := t.TempDir()
+	workspace := t.TempDir()
+	body := []byte("%PDF-1.4 one document, two artefacts")
+	if err := os.WriteFile(filepath.Join(workspace, "doc.pdf"), body, 0o644); err != nil {
+		t.Fatalf("write the workspace file: %v", err)
+	}
+	artefact, err := session.CaptureArtifact(sessionDir, workspace, "doc.pdf")
+	if err != nil {
+		t.Fatalf("capture: %v", err)
+	}
+
+	s := fileSender(t, u)
+	s.files = stubFiles{id: "sess-turn", dir: sessionDir, cwd: workspace}
+	first := session.ToolFile{ID: artefact.ID, Name: "doc.pdf", MIMEType: "application/pdf", Size: int64(len(body))}
+	second := session.ToolFile{ID: artefact.ID + "-from-the-turn", Name: "doc.pdf", MIMEType: "application/pdf", Size: int64(len(body))}
+
+	s.sendFiles("sess-turn", []session.ToolFile{first})
+	s.sendFiles("sess-turn", []session.ToolFile{second})
+
+	if len(u.messages) != 1 {
+		t.Fatalf("messages = %d, want one attachment: the same file under two ids is one document", len(u.messages))
+	}
+}
